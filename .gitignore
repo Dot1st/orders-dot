@@ -1,0 +1,17 @@
+.tgcloud/
+node_modules/
+.env*
+!.env.example
+dist/
+tgcloud/lib/vault.js
+*.session*
+*.sqlite*
+*.backup
+*.log
+__pycache__/
+.venv/
+.private/
+*.zip
+*.tgz
+*.key
+*.local.*

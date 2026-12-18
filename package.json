@@ -1,0 +1,22 @@
+{
+  "name": "orders-dot",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.1",
+    "@tgcloud/cli": "0.3.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3"
+  },
+  "scripts": {
+    "deploy": "npm test && tgcloud push",
+    "status": "tgcloud status",
+    "run": "tgcloud run",
+    "build": "node scripts/build.js",
+    "test": "npm run build && node --test",
+    "preview": "node scripts/preview.js"
+  }
+}

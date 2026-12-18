@@ -1,0 +1,32 @@
+<!doctype html>
+<html dir="rtl" lang="fa">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#092739" />
+    <title>Orders.Dot</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand" dir="ltr">
+          <img width="36" src="mark.svg" alt="" />Orders<span>.Dot</span>
+        </div>
+        <select id="teams" aria-label="انتخاب تیم"></select>
+      </header>
+      <aside id="demo" hidden>
+        حالت آزمایشی · داده‌ها فقط در این مرورگر ذخیره می‌شوند
+      </aside>
+      <section id="screen" aria-live="polite">در حال باز کردن دفتر…</section>
+    </main>
+    <nav id="nav"></nav>
+    <div role="alert" hidden id="toast"></div>
+    <dialog id="dialog"></dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
