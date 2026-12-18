@@ -36,6 +36,8 @@ export async function service(store, uid, a) {
     await store.write(path, 0, t);
     record.version = 1;
   }
+  if (!t && a.type === "get" && !a.team && id !== personal)
+    return service(store, uid, { type: "get", team: personal });
   check(t, "تیم پیدا نشد");
   async function remember() {
     let list = [id, ...teams.filter((k) => k !== id)];

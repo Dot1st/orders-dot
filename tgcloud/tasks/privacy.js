@@ -7,6 +7,7 @@ export default async function ({ uid, confirm } = {}) {
   if (!uid) return { pending };
   uid = Number(uid);
   if (!pending.includes(String(uid))) throw Error("Missing request");
+  const pendingOrder = await store.read("pending/" + uid);
   const key = "user/" + uid,
     idx = await store.read(key);
   const ids = [...new Set([...(idx.value || []), store.personal(uid)])];
@@ -52,6 +53,8 @@ export default async function ({ uid, confirm } = {}) {
       d = await store.read(draft);
     if (d.version) await store.remove(draft, d.version);
   }
+  if (pendingOrder.version)
+    await store.remove("pending/" + uid, pendingOrder.version);
   if (idx.version) await store.remove(key, idx.version);
   delete queue.value[uid];
   await store.write("privacy/requests", queue.version, queue.value);

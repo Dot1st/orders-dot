@@ -29,6 +29,7 @@ Open [the loopback preview](http://127.0.0.1:4187). The demo uses local browser 
 ## How it works
 
 - `/calc 21 USD 4`, `/calc 150 EUR 3 5%`, `/fx 12 USD IRT 100000` work in a private bot chat. Try `/orders`, `/add o5 300K`, `/balance` and `/pay m2 USD 5` with actual IDs. Payment confirmation records an external transfer.
+- `/members` lists team identifiers. `/new 21 USD m1,m2=6,m3 Demo` reserves six dollars for the second member and splits the remainder after confirmation. `/done o4` marks delivery. Confirm customer receipt separately in the Mini App.
 - Team owners can use aliases or issue expiring single-use invitations. They must approve identity linkage. Only the owner confirms receipt and payment. Each participant can have distinct order permissions. Financial visibility applies to the whole team. Creators with edit rights can reopen their own draft inputs.
 - Fixed and percentage fees apply in entry order. Percentages use the remaining base. A receipt nets its withdrawal fee exactly once. Choose gross when a deduction is internal to the team and net when the platform already withheld it. Never account for the same cost twice.
 - Integer money units, BigInt ratios, half-up rounding and largest remainders with stable ties preserve pooled totals. Partial payments allocate in order creation order. Manual conversion means units of target currency per one source unit. USD/EUR indicative rates come from [Frankfurter](https://frankfurter.dev/) filtered to ECB. Iranian market rates currently require manual entry.
@@ -39,4 +40,4 @@ Open [the loopback preview](http://127.0.0.1:4187). The demo uses local browser 
 
 This repository contains the public accounting product. Personal relay sessions, account credentials and marketplace integrations are excluded. Check [Telegram Serverless](https://core.telegram.org/bots/serverless/) before deployment. Review quotas for growing teams. Restores are owner-bound, create a new team and do not re-link members. Test backup size limits before relying on them.
 
-MIT license. The tgcloud scaffold and SDK reference originate from the Telegram CLI. See dependency licenses for third-party code.
+MIT license. The project layout originates from the Telegram CLI. See dependency licenses for third-party code.

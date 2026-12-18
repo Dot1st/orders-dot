@@ -1,7 +1,7 @@
 import { service } from "./service.js";
 import { fmt, amount, check, convert, quote, latin } from "./money.js";
 const help =
-  "Orders.Dot  •  دفتر درآمد تیم\n\nمحاسبهٔ سریع برای چهار نفر\n/calc 21 USD 4\nبا کارمزد درصدی یا ثابت\n/calc 150 EUR 3 5%\n/calc 150 EUR 3 2.5\nتبدیل با نرخ دستی\n/fx 12 USD IRT 100000\n\n/balance ماندهٔ حساب‌ها\n/orders فهرست سفارش‌ها\n/add o2 300K ثبت آورده\n/pay m2 USD 5 پیش‌نمایش پرداخت\n\nبرای ثبت سفارش، تسویهٔ چندارزی و مدیریت تیم، داشبورد را باز کن.";
+  "Orders.Dot  •  دفتر درآمد تیم\n\nمحاسبهٔ سریع برای چهار نفر\n/calc 21 USD 4\nبا کارمزد درصدی یا ثابت\n/calc 150 EUR 3 5%\n/calc 150 EUR 3 2.5\nتبدیل با نرخ دستی\n/fx 12 USD IRT 100000\n\n/members شناسهٔ اعضا\n/new 21 USD m1,m2=6,m3\n/done o4 ثبت تحویل\n/balance ماندهٔ حساب‌ها\n/orders فهرست سفارش‌ها\n/add o2 300K ثبت آورده\n/pay m2 USD 5 پیش‌نمایش پرداخت\n\nبرای ثبت سفارش، تسویهٔ چندارزی و مدیریت تیم، داشبورد را باز کن.";
 export function calculate(text) {
   let [, value, c, count, fee = "0"] = latin(text).split(/\s+/);
   c = c?.toUpperCase();
@@ -72,13 +72,106 @@ export async function chat(api, store, user, text, op, username) {
       return await send("درخواست برای تأیید مالک تیم ثبت شد.");
     }
     if (
-      !["/balance", "/orders", "/add", "/pay", "/confirm", "/delete"].includes(
-        cmd,
-      )
+      ![
+        "/members",
+        "/new",
+        "/saveOrder",
+        "/done",
+        "/balance",
+        "/orders",
+        "/add",
+        "/pay",
+        "/confirm",
+        "/delete",
+      ].includes(cmd)
     )
       return await send(help);
     let t = await call({ type: "get" });
     let [, id, c, v, rev, team] = latin(text).split(/\s+/);
+    if (cmd === "/members")
+      return await send(
+        t.title +
+          "\n" +
+          t.members.map((m) => m.id + " · " + m.label).join("\n"),
+      );
+    if (cmd === "/done") {
+      await call({ type: "done", team: t.id, id, op, rev: t.rev });
+      return await send(
+        "تحویل ثبت شد. مالک باید وصول مبلغ را جداگانه تأیید کند.",
+      );
+    }
+    if (cmd === "/new") {
+      check(
+        t.owner || t.rights.includes("create"),
+        "اجازهٔ ساخت سفارش را نداری",
+      );
+      check(v && c, "نمونه /new 21 USD m1,m2=6,m3");
+      let people = [],
+        fixed = {};
+      for (const token of v.split(",")) {
+        let [member, value, ...tail] = token.split("=");
+        check(
+          !tail.length && t.members.some((m) => m.id === member),
+          "شناسهٔ اعضا را با /members بررسی کن",
+        );
+        people.push(member);
+        if (value) fixed[member] = value;
+      }
+      const data = {
+        title: latin(text).split(/\s+/).slice(4).join(" ") || "سفارش سریع",
+        currency: c.toUpperCase(),
+        gross: id,
+        people,
+        fixed,
+        split: "equal",
+      };
+      const q = quote(data);
+      const nonce = (await store.random()).slice(0, 12);
+      const path = "pending/" + uid;
+      const old = await store.read(path);
+      await store.write(path, old.version, {
+        data,
+        nonce,
+        team: t.id,
+        rev: t.rev,
+        until: Date.now() + 900000,
+      });
+      return await send(
+        t.title +
+          " · " +
+          data.title +
+          "\n" +
+          people
+            .map(
+              (m) =>
+                t.members.find((x) => x.id === m).label +
+                " · " +
+                fmt(q.shares[m], data.currency) +
+                " " +
+                data.currency,
+            )
+            .join("\n"),
+        [[{ text: "ثبت سفارش", callback_data: "saveOrder " + nonce }], ...kb],
+      );
+    }
+    if (cmd === "/saveOrder") {
+      const pending = (await store.read("pending/" + uid)).value;
+      check(
+        pending?.nonce === id &&
+          pending.team === t.id &&
+          pending.until > Date.now() &&
+          pending.rev === t.rev,
+        "پیش‌نمایش منقضی شده",
+      );
+      const r = await call({
+        type: "save",
+        team: t.id,
+        op,
+        rev: t.rev,
+        data: pending.data,
+      });
+      return await send("سفارش ثبت شد · " + r.state.orders.at(-1).id);
+    }
     if (cmd === "/delete") {
       const record = "privacy/requests";
       const prior = await store.read(record);
@@ -93,7 +186,17 @@ export async function chat(api, store, user, text, op, username) {
     }
     if (cmd === "/add") {
       await call({ type: "addCash", team: t.id, id, value: c, rev: t.rev, op });
-      return await send("آورده ثبت شد.");
+      const next = (await call({ type: "get", team: t.id })).orders.find(
+        (x) => x.id === id,
+      );
+      return await send(
+        "آورده ثبت شد. جمع " +
+          next.progress +
+          " از " +
+          next.target +
+          " · باقی‌مانده " +
+          (next.target - next.progress),
+      );
     }
     if (cmd === "/pay" || cmd === "/confirm") {
       check(

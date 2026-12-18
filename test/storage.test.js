@@ -82,6 +82,27 @@ test("SQLite storage, chat, approval, backup and recovery", async () => {
     "orderdotbot",
   );
   assert.equal(messages[0].chat_id, 42);
+  const say = async (text, op) =>
+    chat(
+      { sendMessage: (m) => messages.push(m) },
+      store,
+      { id: 42 },
+      text,
+      op,
+      "orderdotbot",
+    );
+  await say("/new 20 USD m1,m2=6 Demo", "m2");
+  const callback =
+    messages.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+  assert.match(callback, /^saveOrder /);
+  await say("/" + callback, "m3");
+  await say("/" + callback, "m4");
+  const saved = await call(42, { type: "get" });
+  assert.equal(saved.orders.length, 1);
+  assert.equal(saved.orders[0].shares.m1, 1400);
+  assert.equal(saved.orders[0].shares.m2, 600);
+  await say("/done " + saved.orders[0].id, "m5");
+  assert.equal((await call(42, { type: "get" })).orders[0].status, "done");
   const a = await store.read("team/" + t.id);
   await store.write("team/" + t.id, a.version, a.value);
   await assert.rejects(store.write("team/" + t.id, a.version, a.value));
