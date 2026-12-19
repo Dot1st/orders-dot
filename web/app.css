@@ -707,3 +707,120 @@ button.entry:has(.info) {
     font-size: 20px;
   }
 }
+header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--paper);
+  padding: 10px 0;
+  margin-top: -10px;
+}
+.topActions {
+  display: flex;
+  gap: 6px;
+  max-width: 56%;
+  align-items: center;
+  justify-content: flex-end;
+}
+.topActions select {
+  max-width: calc(100% - 46px);
+  margin: 0;
+}
+button.reload {
+  min-width: 40px;
+  padding: 8px;
+  min-height: 40px;
+  border-radius: 50%;
+}
+.payline {
+  padding: 10px 14px;
+  margin: 6px 0;
+}
+.payline summary {
+  min-height: 34px;
+}
+.payline summary > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.payline summary small,
+.values span {
+  display: block;
+  font-weight: 520;
+}
+.payline summary:after {
+  margin-left: 6px;
+}
+.values {
+  text-align: right;
+}
+.positive {
+  color: var(--accent);
+}
+.negative {
+  color: var(--red);
+}
+.amber {
+  color: #df9112;
+}
+button.miniPay {
+  background: var(--tint);
+  color: var(--accent);
+  min-height: 34px;
+  padding: 7px 10px;
+}
+.pending,
+#syncNote {
+  padding: 10px;
+  background: var(--tint);
+  color: var(--ink);
+  border-radius: 12px;
+}
+#syncNote {
+  position: sticky;
+  top: 59px;
+  z-index: 2;
+  margin-bottom: 12px;
+}
+.pair {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding: 8px 0;
+}
+.day {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 18px 0 7px;
+}
+.pick:not(:has(input:checked)) .contrib {
+  display: none;
+}
+.pick details {
+  padding: 4px 10px;
+  margin: 0 0 7px;
+  border: 0;
+  box-shadow: none;
+}
+.pick summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+#reviewNumbers {
+  padding: 12px;
+  background: var(--paper);
+  border-radius: 12px;
+}
+#reviewNumbers .spread {
+  padding: 2px 0;
+}
+#issue {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 370px) {
+  header .brand {
+    font-size: 17px;
+  }
+  header .brand img {
+    width: 26px;
+  }
+}

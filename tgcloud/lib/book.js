@@ -1,3 +1,4 @@
+import { netBook, netLimit } from "./net.js";
 import {
   check,
   amount,
@@ -45,7 +46,7 @@ export function actor(t, uid) {
 }
 export function balance(t, o, id) {
   let payments = t.events
-    .filter((e) => e.member === id && !e.reversed)
+    .filter((e) => e.member === id && !e.reversed && !e.pending)
     .flatMap((e) => e.parts)
     .filter((p) => p.order === o.id);
   return o.status === "received"
@@ -83,16 +84,28 @@ export function view(t, uid) {
     ...(owner ? { rights: permissions(m) } : {}),
   }));
   const orders = t.orders
-    .filter((o) => owner || o.data.people.includes(me.id) || o.by === me.id)
+    .filter(
+      (o) =>
+        o.status !== "deleted" &&
+        (owner ||
+          o.receiver === me.id ||
+          o.data.people.includes(me.id) ||
+          o.by === me.id),
+    )
     .map((o) => {
       const own = o.data.people.includes(me.id),
         editable =
-          o.by === me.id &&
-          (owner || permissions(me).includes("edit")) &&
-          o.status === "open";
+          ((owner || o.by === me.id) &&
+            ["done", "received"].includes(o.status)) ||
+          (o.status === "open" &&
+            o.by === me.id &&
+            (owner || permissions(me).includes("edit")));
+      const collects = owner || o.receiver === me.id;
       let out = {
         id: o.id,
         title: o.data.title,
+        receiver: o.receiver,
+        canCollect: collects,
         status: o.status,
         currency: o.currency,
         original: o.data.currency,
@@ -128,7 +141,15 @@ export function view(t, uid) {
                     mode,
                   }))
                 : o.calc[k];
-      if (editable) out.data = o.data;
+      if (editable) out.data = { ...o.data, receiver: o.receiver };
+      if (collects) {
+        out.gross = o.calc.gross;
+        out.receipt = o.receipt;
+      }
+      if (editable && o.status === "received") {
+        out.receipt = o.receipt;
+        out.shares = o.final;
+      }
       if (o.by === me.id) out.unassigned = o.unassigned;
       if (owner)
         Object.assign(out, {
@@ -150,14 +171,31 @@ export function view(t, uid) {
     visible: t.visible,
     members,
     orders,
+    epoch: t.epoch || 0,
+    pairs: netBook(t).filter(
+      (r) => owner || [r.payer, r.member].includes(me.id),
+    ),
+    audit: (t.audit || [])
+      .filter((x) => owner || x.by === me.id || x.people.includes(me.id))
+      .map(({ people, ...x }) => x),
     events: t.events
-      .filter((e) => owner || e.member === me.id)
+      .filter((e) => owner || e.member === me.id || e.payer === me.id)
       .map((e) =>
         owner
           ? e
           : {
               id: e.id,
               at: e.at,
+              payer: e.payer,
+              pending: e.pending,
+              confirmedBy: e.confirmedBy,
+              confirmedAt: e.confirmedAt,
+              method: e.method,
+              rate: e.rate,
+              source: e.source,
+              total: e.total,
+              fees: e.fees,
+              additional: e.additional,
               member: e.member,
               from: e.from,
               to: e.to,
@@ -226,16 +264,18 @@ export function payout(t, a) {
   find(t.members, a.member);
   scale(a.from);
   scale(a.to);
-  let selected = t.orders.filter(
-    (o) =>
-      o.currency === a.from &&
-      balance(t, o, a.member) > 0 &&
-      (!a.ids?.length || a.ids.includes(o.id)),
-  );
-  check(selected.length, "No outstanding balance");
+  const payer = a.payer || t.members.find((m) => m.uid === t.owner).id;
+  const debt = netLimit(t, payer, a.member, a.from);
+  check(debt?.available, "No payable balance for this pair");
+  const selected = debt.items
+    .filter((x) => x.value > 0 && (!a.ids?.length || a.ids.includes(x.id)))
+    .map((x) => ({ ...find(t.orders, x.id), due: x.value }));
   if (a.ids?.length)
     check(selected.length === a.ids.length, "Balances changed");
-  let cap = selected.reduce((v, o) => v + balance(t, o, a.member), 0);
+  const cap = Math.min(
+    debt.available,
+    selected.reduce((sum, o) => sum + o.due, 0),
+  );
   let base = a.value ? amount(a.value, a.from) : cap;
   check(
     base > 0 && base <= cap && Number.isSafeInteger(cap),
@@ -245,8 +285,8 @@ export function payout(t, a) {
     parts = [];
   for (let o of selected) {
     if (!left) break;
-    let value = Math.min(balance(t, o, a.member), left);
-    parts.push({ order: o.id, value });
+    let value = Math.min(o.due, left);
+    parts.push({ order: o.id, value, currency: a.from });
     left -= value;
   }
   let converted = a.ratio
@@ -261,7 +301,18 @@ export function payout(t, a) {
     );
     for (const id of a.additional) {
       const old = find(t.orders, id),
-        value = balance(t, old, a.member);
+        value = netLimit(t, payer, a.member, old.currency)?.items.find(
+          (x) => x.id === id,
+        )?.value;
+      const limit = netLimit(t, payer, a.member, old.currency)?.available || 0;
+      check(
+        value +
+          additional
+            .filter((x) => x.from === old.currency)
+            .reduce((s, x) => s + x.value, 0) <=
+          limit,
+        "Prior balance already covered",
+      );
       check(value > 0 && old.currency !== a.to, "Previous balance changed");
       const ref = selected.find(
         (o) =>
@@ -291,7 +342,7 @@ export function payout(t, a) {
         receipt: ref.receipt,
       });
       converted += convertedOld;
-      parts.push({ order: id, value });
+      parts.push({ order: id, value, currency: old.currency });
     }
   }
   check(Number.isSafeInteger(converted));
@@ -300,6 +351,7 @@ export function payout(t, a) {
   return {
     from: a.from,
     to: a.to,
+    payer,
     member: a.member,
     method: name(a.method),
     base,
@@ -318,15 +370,128 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
     owner = t.owner === uid;
   let can = (key) => owner || permissions(me).includes(key);
   let next = (prefix) => prefix + ++t.seq;
-  if (a.type === "previewPay" || a.type === "previewCollect") {
-    check(owner);
-    return a.type === "previewPay" ? payout(t, a) : collection(t, a);
+
+  const asPayer = () => {
+    const payer = a.payer || me.id;
+    check(
+      owner || payer === me.id,
+      "Only the payer or owner can report payment",
+    );
+    return payout(t, { ...a, payer });
+  };
+  const asCollector = () => {
+    check(Array.isArray(a.ids) && a.ids.length);
+    const receiver = find(t.orders, a.ids[0]).receiver;
+    check(
+      receiver && a.ids.every((id) => find(t.orders, id).receiver === receiver),
+      "Select orders with the same receiver. Set missing receivers first.",
+    );
+    check(
+      owner || receiver === me.id,
+      "Only the receiver or owner can confirm",
+    );
+    return collection(t, a);
+  };
+  if (a.type === "previewPay") return asPayer();
+  if (a.type === "previewCollect") return asCollector();
+  if (a.type === "previewChange") {
+    check(["save", "deleteOrder", "undoReceipt"].includes(a.change));
+    const tmp = JSON.parse(JSON.stringify(t));
+    mutate(tmp, uid, { ...a, type: a.change, op: "preview-" + t.rev }, now);
+    const before = netBook(t),
+      after = netBook(tmp);
+    const pairs = [...before, ...after].filter(
+      (r) => owner || [r.payer, r.member].includes(me.id),
+    );
+    const diffs = [];
+    for (const r of pairs) {
+      const key = [r.payer, r.member].sort().join("/") + "/" + r.c;
+      if (diffs.some((d) => d.key === key)) continue;
+      const val = (rows) => {
+        const x = rows.find(
+          (y) => [y.payer, y.member].sort().join("/") + "/" + y.c === key,
+        );
+        return x ? (x.payer === r.payer ? x.total : -x.total) : 0;
+      };
+      if (val(before) !== val(after))
+        diffs.push({
+          key,
+          payer: r.payer,
+          member: r.member,
+          c: r.c,
+          before: val(before),
+          after: val(after),
+        });
+    }
+    const o = find(tmp.orders, a.id);
+    return {
+      diffs,
+      final: o.status === "received" ? o.final : null,
+      currency: o.currency,
+      pending: t.events.some(
+        (e) =>
+          e.pending && !e.reversed && e.parts.some((p) => p.order === a.id),
+      ),
+    };
+  }
+  function audit(o, kind) {
+    (t.audit ??= []).push({
+      kind,
+      order: o.id,
+      title: o.data.title,
+      by: me.id,
+      people: [...o.data.people, o.receiver],
+      at: now,
+    });
   }
   check(typeof a.type === "string");
   check(typeof a.op === "string" && a.op.length > 0 && a.op.length <= 90);
   if (t.ops.includes(uid + "/" + a.op)) return { duplicate: true };
   check(a.rev === t.rev, "This ledger changed. Refresh and review it");
-  if (a.type === "groupInvite") {
+  if (["deleteOrder", "undoReceipt"].includes(a.type)) {
+    const o = find(t.orders, a.id);
+    check((owner || o.by === me.id) && o.status !== "deleted", "Not allowed");
+    check(a.type === "deleteOrder" || o.status === "received");
+    if (!o.receiver && o.status === "received")
+      check(
+        owner && a.receiver && find(t.members, a.receiver),
+        "Confirm the previous receiver first",
+      );
+    if (!o.receiver) o.receiver = a.receiver || o.by;
+    for (const e of t.events)
+      if (!e.payer && e.parts.some((p) => p.order === o.id))
+        e.payer = t.members.find((m) => m.uid === t.owner).id;
+    audit(o, a.type);
+    o.status = a.type === "deleteOrder" ? "deleted" : "done";
+    if (o.status === "done") {
+      delete o.final;
+      delete o.received;
+      delete o.receipt;
+      delete o.unassigned;
+      o.currency = o.data.currency;
+    }
+  } else if (a.type === "confirmPayment") {
+    let e = find(t.events, a.id);
+    check(
+      e.pending && !e.reversed && (owner || me.id === e.member),
+      "Payment unavailable",
+    );
+    e.pending = false;
+    e.confirmedBy = me.id;
+    e.confirmedAt = now;
+  } else if (a.type === "pay") {
+    const e = asPayer();
+    const pending = !owner || a.pending === true;
+
+    t.events.push({
+      ...e,
+      id: next("p"),
+      at: now,
+      reportedBy: me.id,
+      pending,
+      ...(!pending ? { confirmedBy: me.id, confirmedAt: now } : {}),
+    });
+  } else if (a.type === "groupInvite") {
     check(token);
     t.invites = t.invites.filter((i) => i.until > now && i.issuer !== me.id);
     t.invites.push({
@@ -338,10 +503,21 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
   } else if (a.type === "save") {
     let o = a.id ? find(t.orders, a.id) : null;
     check(
-      o ? can("edit") && o.status === "open" && o.by === me.id : can("create"),
+      o
+        ? o.status === "open"
+          ? can("edit") && o.by === me.id
+          : ["done", "received"].includes(o.status) && (owner || o.by === me.id)
+        : can("create"),
       "You cannot change this order",
     );
     let d = a.data;
+    const receiver = d.receiver || o?.receiver || o?.by || me.id;
+    find(t.members, receiver);
+    if (o?.status === "received" && !o.receiver)
+      check(owner, "The owner must verify the legacy receiver first");
+    const created = !o;
+    if (o) audit(o, "edit");
+
     name(d.title);
     if (a.aliases) {
       check(
@@ -383,7 +559,7 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       ].includes(d.split),
     );
     check(d.people.every((id) => t.members.some((m) => m.id === id)));
-    if (!owner)
+    if (!owner && created)
       check(d.people.includes(me.id), "Include yourself in the order");
     let calc = quote(d),
       target = d.target ? quantity(d.target) : 0;
@@ -398,14 +574,80 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       };
       t.orders.push(o);
     }
+
+    if (created && a.initial) {
+      for (const [i, id] of d.people.entries()) {
+        const row = a.initial[i];
+        if (!row) continue;
+        for (const kind of ["cash", "minutes"]) {
+          if (!row[kind] || row[kind] === "0") continue;
+          const total = quantity(row[kind]);
+          if (kind === "minutes") check(total <= 525600);
+          const dest = kind === "cash" ? o.progress : (o.minutes ??= {});
+          dest[id] = total;
+          (o.logs ??= []).push({
+            member: id,
+            kind,
+            before: 0,
+            total,
+            at: now,
+            by: me.id,
+          });
+        }
+      }
+    }
+    for (const map of [o.progress, o.minutes || {}])
+      for (const id of Object.keys(map))
+        if (!d.people.includes(id)) delete map[id];
     check(
-      [...Object.keys(o.progress), ...Object.keys(o.minutes || {})].every(
-        (id) => d.people.includes(id),
-      ) && Object.values(o.progress).reduce((x, y) => x + y, 0) <= target,
-      "Contributions conflict with these changes",
+      Object.values(o.progress).reduce((x, y) => x + y, 0) <= target,
+      "Contributions exceed target",
     );
-    Object.assign(o, { data: d, calc, target, currency: d.currency });
+    const old = o.calc;
+    const received = o.status === "received";
+    if (received) {
+      check(
+        o.data.currency === d.currency,
+        "Undo receipt before changing currency",
+      );
+      for (const e of t.events)
+        if (!e.payer && e.parts.some((p) => p.order === o.id))
+          e.payer = t.members.find((m) => m.uid === t.owner).id;
+    }
+    Object.assign(o, { data: d, receiver, calc, target });
     recalculate(o);
+    if (!received) o.currency = d.currency;
+    else {
+      if (d.split === "liveCash")
+        check(
+          Object.values(o.progress).reduce((x, y) => x + y, 0) === target,
+          "Cash must match target",
+        );
+      if (d.split === "liveTime")
+        check(Object.values(o.minutes || {}).some(Boolean), "No time recorded");
+      if (
+        JSON.stringify(old.shares) !== JSON.stringify(calc.shares) ||
+        old.net !== calc.net ||
+        old.gross !== calc.gross
+      ) {
+        const amounts = [...Object.values(calc.shares), calc.remaining];
+        let total = calc.net;
+        if (o.receipt) {
+          const locked =
+            Object.values(o.final).reduce((a, b) => a + b, 0) +
+            (o.unassigned || 0);
+          total =
+            old.net === calc.net
+              ? locked
+              : receipt(calc.net, d.currency, o.currency, o.receipt, true);
+        }
+        const values = total ? allocate(total, amounts) : amounts;
+        o.unassigned = values.at(-1);
+        o.final = Object.fromEntries(
+          Object.keys(calc.shares).map((id, i) => [id, values[i]]),
+        );
+      }
+    }
   } else if (["done", "cancel", "addCash", "logTime"].includes(a.type)) {
     const o = find(t.orders, a.id);
     check(o.status === "open", "This order is closed");
@@ -459,7 +701,10 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       o.status = a.type === "done" ? "done" : "cancelled";
     }
   } else {
-    check(owner || a.type === "allocate", "Only the owner can do this");
+    check(
+      owner || a.type === "allocate" || a.type === "collect",
+      "Only the owner can do this",
+    );
     switch (a.type) {
       case "member":
         t.members.push({ id: next("m"), label: name(a.label), rights: [] });
@@ -522,11 +767,14 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
         break;
       }
       case "collect": {
-        let rows = collection(t, a);
+        let rows = asCollector();
+        const group = next("r");
         for (let row of rows) {
           let o = find(t.orders, row.id);
           Object.assign(o, {
             status: "received",
+            group,
+            confirmedBy: me.id,
             currency: row.currency,
             final: row.shares,
             receipt: a.receipt,
@@ -535,11 +783,6 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
             received: now,
           });
         }
-        break;
-      }
-      case "pay": {
-        let e = payout(t, a);
-        t.events.push({ ...e, id: next("p"), at: now });
         break;
       }
       case "reverse": {

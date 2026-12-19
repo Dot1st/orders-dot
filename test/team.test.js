@@ -74,7 +74,7 @@ test("team approval, verified identities, legacy balances and shared invitations
   assert.equal((await call(3, { type: "get", team: t.id })).orders.length, 0);
   assert.ok((await write(2, m, { type: "groupInvite" })).invite);
 });
-test("only creator edits, only self logs, live split locks on delivery, only owner collects", async () => {
+test("only creator edits, only self logs, live split locks on delivery, receiver or owner collects", async () => {
   const { call, write } = session();
   let t = await call(1, { type: "get" });
   const { invite } = await write(1, t, { type: "groupInvite" });
@@ -121,7 +121,6 @@ test("only creator edits, only self logs, live split locks on delivery, only own
   assert.equal(t.orders[0].shares.m1, 1561);
   t = (await write(2, t, { type: "done", id })).state;
   await assert.rejects(write(2, t, { type: "logTime", id, value: "30" }));
-  await assert.rejects(write(2, t, { type: "collect", ids: [id] }));
-  t = (await write(1, t, { type: "collect", ids: [id] })).state;
+  t = (await write(2, t, { type: "collect", ids: [id] })).state;
   assert.equal(t.orders[0].left[other], 1561);
 });

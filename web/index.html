@@ -17,11 +17,29 @@
         <div class="brand" dir="ltr">
           <img width="36" src="mark.svg" alt="" />Orders<span>.Dot</span>
         </div>
-        <select id="teams" aria-label="Choose team"></select>
+        <div class="topActions">
+          <select id="teams" aria-label="Choose team"></select>
+          <button
+            class="btn reload"
+            aria-label="Refresh"
+            title="Refresh"
+            data-act="refresh"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+            </svg>
+          </button>
+        </div>
       </header>
-      <aside id="demo" hidden>
-        Demo · Local data only
-      </aside>
+      <aside id="syncNote" role="status" hidden></aside>
+      <aside id="demo" hidden>Demo · Local data only</aside>
       <section id="screen" aria-live="polite">Opening ledger…</section>
     </main>
     <nav id="nav"></nav>

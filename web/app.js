@@ -229,7 +229,7 @@ const statuses = {
 const tabs = {
   home: ["Home", House],
   orders: ["Orders", ClipboardList],
-  calc: ["Tools", Calculator],
+  history: ["History", FileText],
   balances: ["Payouts", Wallet],
   team: ["Team", Users],
 };
@@ -254,6 +254,7 @@ async function load(id) {
     t.id,
   );
   $("teams").disabled = false;
+  $("syncNote").hidden = true;
 }
 async function save(a, dest = page) {
   let r = await api({ ...a, team: t.id, op: random(), rev: t.rev });
@@ -263,27 +264,11 @@ async function save(a, dest = page) {
   t.teams = teams;
   t.bot = bot;
   dialog.close();
+  $("syncNote").hidden = true;
   if (a.type === "save") draft = false;
   go(dest === "inspect" ? "orders" : dest);
   toast("Saved");
   return r;
-}
-function balances() {
-  let all = [];
-  for (let m of t.members)
-    for (let c of units) {
-      const rows = t.orders.filter(
-        (o) => o.currency === c && o.left?.[m.id] > 0,
-      );
-      if (rows.length)
-        all.push({
-          id: m.id,
-          c,
-          rows,
-          n: rows.reduce((s, o) => s + o.left[m.id], 0),
-        });
-    }
-  return all;
 }
 function receiptForm() {
   return (
@@ -291,7 +276,9 @@ function receiptForm() {
     card(
       "<h2>Delivered orders</h2>" +
         list(
-          t.orders.filter((o) => o.status === "done"),
+          t.orders.filter(
+            (o) => o.status === "done" && o.canCollect && o.receiver,
+          ),
           (o) =>
             box(
               "collect",
@@ -421,9 +408,19 @@ function order(o) {
         : "") +
       "</details>";
   }
+  body += spread(
+    "Receiver",
+    o.receiver ? who(o.receiver) : "<strong>Review required</strong>",
+  );
   let buttons = [];
+  if (o.editable && (o.receiver || t.owner || o.status !== "received"))
+    buttons.push(btn("edit:" + o.id, "Edit"));
+  if (o.editable && (o.receiver || t.owner || o.status !== "received")) {
+    if (o.status === "received")
+      buttons.push(btn("undoReceipt:" + o.id, "Undo received"));
+    buttons.push(btn("deleteOrder:" + o.id, "Delete", "danger"));
+  }
   if (o.status === "open") {
-    if (o.editable) buttons.push(btn("edit:" + o.id, "Edit"));
     if (o.own) {
       if (o.target) buttons.push(btn("cash:" + o.id, "Log my cash"));
       buttons.push(btn("minutes:" + o.id, "Log my time"));
@@ -435,7 +432,7 @@ function order(o) {
   }
   if (o.unassigned && o.canManage && can("edit"))
     buttons.push(btn("allocate:" + o.id, "Allocate balance"));
-  if (o.status === "done" && t.owner)
+  if (o.status === "done" && o.canCollect && o.receiver)
     buttons.push(btn("collect:" + o.id, "Confirm receipt"));
   return card(header + body + actions(...buttons));
 }
@@ -475,7 +472,9 @@ function compact(o) {
 }
 let fastCache;
 function home() {
-  const waiting = t.orders.filter((o) => o.status === "done").length;
+  const waiting = t.orders.filter(
+    (o) => o.status === "done" && o.canCollect && o.receiver,
+  ).length;
   return (
     (t.owner && t.requests.length
       ? btn("team", t.requests.length + " pending join requests", "primary")
@@ -508,9 +507,7 @@ function home() {
     btn("basis:cash", "Cash") +
     "</div>" +
     '<div id="weights"></div></section><section id="liveResult" aria-live="polite"></section>' +
-    (waiting && t.owner
-      ? btn("collect", "Confirm receipt · " + waiting, "entry")
-      : "") +
+    (waiting ? btn("collect", "Confirm receipt · " + waiting, "entry") : "") +
     (t.orders.length
       ? '<div class="sectionHead"><h2>Recent orders</h2>' +
         btn("orders", "View all", "linkBtn") +
@@ -651,46 +648,134 @@ function setFast(s = {}) {
   });
   drawFast();
 }
+function receiverField(v) {
+  return sel(
+    "receiver",
+    "Payment receiver",
+    { "": "Choose who received the money", ...members() },
+    v || "",
+  );
+}
 function record() {
   const s = fastState(),
-    q = splitRun(s);
-  if (!t.owner && q.shares.length > t.members.length)
-    return modal(
-      "Invite more teammates before saving this order.",
-      () => {
-        dialog.close();
-        go("team");
-      },
-      "Open team",
-    );
-  const fields = q.shares
-    .map((amount, i) => {
-      let choices = Object.fromEntries(t.members.map((m) => [m.id, m.label]));
-      if (t.owner) choices.add = "+ New player";
-      const selected =
-        [t.me, ...t.members.filter((m) => m.id !== t.me).map((m) => m.id)][i] ||
-        "add";
-      return (
-        '<div class="assign">' +
-        sel(
-          "player" + i,
-          "Player " + (i + 1) + " · " + money(amount, s.currency),
-          choices,
-          selected,
-        ) +
-        (t.owner
-          ? '<div id="aliasBox' +
-            i +
-            '" ' +
-            (selected === "add" ? "" : "hidden") +
-            ">" +
-            input("alias" + i, "Name or alias") +
-            "</div>"
-          : "") +
+    q = splitRun(s),
+    weighted = s.method !== "equal";
+  const sorted = [...t.members].sort(
+    (a, b) => Number(b.id === t.me) - Number(a.id === t.me),
+  );
+  const options = Object.fromEntries(sorted.map((m) => [m.id, m.label]));
+  if (t.owner) options.add = "+ New member";
+  const contribution = (id, valCash = "", valTime = "") =>
+    "<details " +
+    (weighted ? "open" : "") +
+    "><summary>Contributions</summary>" +
+    row(
+      flat ? "" : input("initCash" + id, "Cash", valCash, false, "300K"),
+      input("initTime" + id, "Minutes", valTime, true, "30"),
+    ) +
+    "</details>";
+  const assign = (i, amount) =>
+    '<section class="assign">' +
+    sel(
+      "player" + i,
+      "Player " +
+        (i + 1) +
+        (amount != null ? " · " + money(amount, s.currency) : ""),
+      options,
+      sorted[i]?.id || "add",
+    ) +
+    (t.owner
+      ? '<div id="aliasBox' +
+        i +
+        '" ' +
+        (sorted[i] ? "hidden" : "") +
+        ">" +
+        input("alias" + i, "New name") +
         "</div>"
+      : "") +
+    contribution(
+      i,
+      s.method === "cash" ? s.values[i] : "",
+      s.method === "time" ? s.values[i] : "",
+    ) +
+    "</section>";
+  const fields = weighted
+    ? list(q.shares, (n, i) => assign(i, n))
+    : list(
+        sorted,
+        (m, i) =>
+          '<section class="pick">' +
+          box("picked", m.id, m.label, i < +s.count) +
+          '<div class="contrib">' +
+          contribution(m.id) +
+          "</div></section>",
+      ) +
+      (t.owner
+        ? '<div id="extraPeople"></div>' +
+          btn("plusPerson", "+ Add member", "linkBtn")
+        : "");
+  function selected() {
+    return weighted
+      ? q.shares.map((n, i) => ({ key: i, id: val("player" + i) }))
+      : checked("picked").map((id) => ({
+          key: id,
+          id: id.startsWith("local") ? "add" : id,
+        }));
+  }
+  function plan() {
+    const picks = selected();
+    check(picks.length > 0, "Choose participants");
+    const ids = picks.map(({ id, key }) => (id === "add" ? "new" + key : id));
+    check(new Set(ids).size === ids.length, "Choose each member only once");
+    const qr = splitRun({ ...s, count: picks.length });
+    const data = {
+      ...qr.data,
+      title: val("quickTitle"),
+      receiver: val("receiver"),
+    };
+    const aliases = picks.map(({ id, key }) =>
+      id === "add" ? { label: val("alias" + key) } : { id },
+    );
+    const initial = picks.map(({ key }) => ({
+      cash: val("initCash" + key),
+      minutes: val("initTime" + key),
+    }));
+    if (val("saveSplit") !== "current") {
+      data.split = val("saveSplit");
+      delete data.fixed;
+    }
+    if (!t.owner) {
+      check(
+        ids.every((id) => t.members.some((m) => m.id === id)),
+        "Invite participants first",
       );
-    })
-    .join("");
+      if (data.fixed)
+        data.fixed = Object.fromEntries(
+          ids.map((id, i) => [id, data.fixed["p" + i]]),
+        );
+      data.people = ids;
+    }
+    return { qr, aliases, initial, data };
+  }
+  function recalc() {
+    try {
+      const { qr, data } = plan();
+      $("reviewNumbers").innerHTML =
+        spread(qr.shares.length + " participants", money(qr.net, s.currency)) +
+        (data.split.startsWith("live")
+          ? "<small>Live shares update with logged contributions.</small>"
+          : list(qr.shares, (n, i) =>
+              spread(
+                esc(members()[selected()[i].id] || "New member"),
+                money(n, s.currency),
+              ),
+            ));
+    } catch (e) {
+      $("reviewNumbers").textContent = e.message;
+    }
+  }
+  if (weighted && !t.owner && +s.count > sorted.length)
+    return modal("Invite more teammates first.");
   modal(
     title("Save order") +
       input(
@@ -698,48 +783,55 @@ function record() {
         "Order name",
         flat ? "Team order" : "Rob Run · Dirty Cash",
       ) +
-      sel("saveSplit", "How to split", {
-        current: "Keep the calculated shares",
-        ...(flat ? {} : { liveCash: "Use cash logged by players" }),
-        liveTime: "Use minutes logged by players",
-      }) +
+      receiverField(t.me) +
+      sel(
+        "saveSplit",
+        "Split method",
+        {
+          current: weighted ? "Keep calculated shares" : "Equal",
+          ...(flat ? {} : { liveCash: "By logged cash" }),
+          liveTime: "By logged minutes",
+        },
+        weighted && (!flat || s.method === "time")
+          ? s.method === "time"
+            ? "liveTime"
+            : "liveCash"
+          : "current",
+      ) +
+      '<section id="participants"><h2>Participants</h2>' +
       fields +
-      "<p>Save as open. Confirm delivery and receipt in Orders before paying out.</p>",
+      '</section><div id="reviewNumbers"></div>',
     async () => {
-      let aliases = q.shares.map((_, i) =>
-        val("player" + i) === "add"
-          ? { label: val("alias" + i) }
-          : { id: val("player" + i) },
-      );
-      const data = {
-        ...q.data,
-        title: val("quickTitle"),
-        distribution: s.method,
-        contributions: s.values,
-      };
-      if (val("saveSplit") !== "current") {
-        data.split = val("saveSplit");
-        delete data.fixed;
-        delete data.contributions;
-        delete data.distribution;
-      }
-      if (!t.owner) {
-        const ids = aliases.map((x) => x.id);
-        if (data.fixed)
-          data.fixed = Object.fromEntries(
-            ids.map((id, i) => [id, data.fixed["p" + i]]),
-          );
-        data.people = ids;
-      }
+      const { data, aliases, initial } = plan();
+      check(data.receiver, "Choose a receiver");
       await save(
-        { type: "save", data, aliases: t.owner ? aliases : undefined },
+        { type: "save", data, aliases: t.owner ? aliases : undefined, initial },
         "orders",
       );
       fastCache = null;
     },
     "Save order",
   );
+  dialog.oninput = () => {
+    if ($("reviewNumbers")) recalc();
+  };
+  dialog
+    .querySelector("[data-act=plusPerson]")
+    ?.addEventListener("click", () => {
+      const key = "local" + ++serial;
+      $("extraPeople").insertAdjacentHTML(
+        "beforeend",
+        '<section class="pick">' +
+          box("picked", key, "New member", true) +
+          input("alias" + key, "Name") +
+          contribution(key) +
+          "</section>",
+      );
+      recalc();
+    });
+  recalc();
 }
+
 dialog.addEventListener("change", (e) => {
   if (e.target.id.startsWith("player")) {
     let wrapper = $("aliasBox" + e.target.id.slice(6));
@@ -800,34 +892,6 @@ function readFees() {
     };
   });
 }
-function calculator() {
-  return (
-    title("Tools") +
-    '<div class="switcher">' +
-    btn("splitTab", "Split", "active") +
-    btn("fxTab", "Exchange") +
-    '</div><div id="tabSplit">' +
-    card(
-      row(
-        input("gross", "Amount", "", true, "21"),
-        currency("currency", "Currency"),
-      ) +
-        input("count", "People", "4", true) +
-        fees() +
-        btn("quick", "Calculate shares", "primary") +
-        '<section id="answer"></section>',
-    ) +
-    '</div><div id="tabFx" hidden>' +
-    card(
-      input("value", "Amount", "", true) +
-        row(currency("from", "From"), currency("to", "To", "EUR")) +
-        rateFields() +
-        btn("convert", "Convert", "primary") +
-        '<section id="fx"></section>',
-    ) +
-    "</div>"
-  );
-}
 function rateFields() {
   return (
     input("rate", "Rate per source unit", "", true) +
@@ -881,6 +945,7 @@ function editor(d = {}) {
     title(editId ? "Edit order" : "New order") +
     card(
       input("title", "Order name", d.title, false, "Rob Run · EU Veteran") +
+        receiverField(d.receiver) +
         row(
           input("gross", "Total amount", d.gross, true, "Or use items"),
           currency("currency", "Currency", d.currency),
@@ -940,6 +1005,7 @@ function readOrder() {
   let people = checked("people");
   return {
     title: val("title"),
+    receiver: val("receiver"),
     currency: val("currency"),
     gross: val("gross"),
     fees: readFees(),
@@ -960,100 +1026,304 @@ function readOrder() {
     }),
   };
 }
-function accounts() {
+let payPair;
+function named(id) {
+  return t.members.find((m) => m.id === id)?.label || "Legacy";
+}
+function signed(n, c) {
   return (
-    spread(title("Balances"), btn("team", "Team & invites", "linkBtn")) +
-    (list(balances(), (r) =>
-      card(
-        spread(who(r.id), money(r.n, r.c)) +
-          "<p>" +
-          r.rows.length +
-          (r.rows.length === 1 ? " open item</p>" : " open items</p>") +
-          list(r.rows, (o) => spread(esc(o.title), money(o.left[r.id], r.c))) +
-          (t.owner ? btn("pay:" + r.id + ":" + r.c, "Payouts", "primary") : ""),
-      ),
-    ) || card("All caught up.")) +
-    title("Payment history") +
-    (list(t.events.slice().reverse(), (e) =>
-      card(
-        spread(who(e.member), money(e.net, e.to)) +
-          "<small>" +
-          new Date(e.at).toLocaleDateString("en-GB") +
-          " · " +
-          esc(e.method) +
-          "</small>" +
-          spread("Balance used", money(e.base, e.from)) +
-          list(e.additional || [], (x) =>
-            spread("Prior balance", money(x.value, x.from)),
-          ) +
-          (e.total ? spread("Total cost", money(e.total, e.to)) : "") +
-          "<small>" +
-          esc(e.source || "") +
-          " " +
-          esc(e.rate || "") +
-          "</small>" +
-          (e.reversed
-            ? "<aside>Reversed · " + esc(e.reversed.reason) + "</aside>"
-            : t.owner
-              ? actions(btn("reverse:" + e.id, "Reverse payment", "danger"))
-              : ""),
-      ),
-    ) || "<p>No payments yet.</p>")
+    '<span class="' +
+    (n < 0 ? "negative" : "positive") +
+    '">' +
+    (n < 0 ? "− " : n ? "+ " : "") +
+    money(Math.abs(n), c) +
+    "</span>"
   );
 }
-function payment(r) {
-  let ref = r.rows.find((o) => o.receipt && o.original !== o.currency);
-  let others = ref
-    ? t.orders.filter((o) => o.currency === ref.original && o.left?.[r.id] > 0)
-    : [];
-  return (
-    title("Pay " + who(r.id)) +
-    hero("Outstanding", money(r.n, r.c)) +
-    card(
-      "<h2>Select orders</h2>" +
-        list(r.rows, (o) =>
-          box(
-            "selected",
-            o.id,
-            o.title + " · " + fmt(o.left[r.id], r.c) + " " + r.c,
-            true,
-          ),
+function direction(r) {
+  return who(r.payer) + " → " + who(r.member);
+}
+function pendingFor(r) {
+  return t.events.filter(
+    (e) =>
+      e.pending &&
+      !e.reversed &&
+      [r.payer, r.member].includes(e.payer) &&
+      [r.payer, r.member].includes(e.member) &&
+      (e.from === r.c || e.additional?.some((x) => x.from === r.c)),
+  );
+}
+function accounts() {
+  const groups = new Map();
+  for (const [index, r] of t.pairs.entries()) {
+    const mine = [r.payer, r.member].includes(t.me);
+    const other = r.payer === t.me ? r.member : r.payer;
+    const key = mine ? other : [r.payer, r.member].sort().join("-");
+    if (!groups.has(key))
+      groups.set(key, {
+        name: mine ? who(other) : direction(r),
+        rows: [],
+        amounts: [],
+        pending: false,
+      });
+    const g = groups.get(key),
+      pending = pendingFor(r),
+      sign = r.payer === t.me ? -1 : 1;
+    if (pending.length) g.pending = true;
+    const display = mine ? signed(sign * r.total, r.c) : money(r.total, r.c);
+    g.amounts.push(display);
+    g.rows.push(
+      '<section class="pair">' +
+        spread(direction(r), money(r.total, r.c)) +
+        list(r.items, (x) =>
+          spread(esc(x.title) + " · " + esc(x.id), signed(x.value * sign, r.c)),
         ) +
-        input("value", "Partial amount (blank for all)", "", true) +
+        list(
+          pending,
+          (e) =>
+            '<div class="pending">' +
+            spread("Pending · " + direction(e), money(e.net, e.to)) +
+            (t.owner || e.member === t.me
+              ? btn(
+                  "confirmPayment:" + e.id,
+                  e.member === t.me ? "Confirm received" : "Finalize as owner",
+                )
+              : "Waiting for confirmation") +
+            "</div>",
+        ) +
+        (r.available && (r.payer === t.me || t.owner)
+          ? spread(
+              "Available",
+              btn(
+                "settle:" + index,
+                (r.payer === t.me ? "Pay " : "Record ") +
+                  money(r.available, r.c),
+                "miniPay",
+              ),
+            )
+          : "") +
+        "</section>",
+    );
+  }
+  const unresolved = t.orders.filter(
+    (o) => o.status === "received" && !o.receiver,
+  ).length;
+  return (
+    spread(title("Payouts"), btn("team", "Team", "linkBtn")) +
+    (unresolved
+      ? btn(
+          "orders",
+          unresolved + " missing receivers · Review orders",
+          "danger",
+        )
+      : "") +
+    (list(
+      [...groups.values()],
+      (g) =>
+        '<details class="payline"><summary><span>' +
+        g.name +
+        (g.pending ? ' <i aria-label="Pending" class="amber">●</i>' : "") +
+        '</span><span class="values">' +
+        g.amounts.join("") +
+        "</span></summary>" +
+        g.rows.join("") +
+        "</details>",
+    ) ||
+      card(
+        unresolved
+          ? "Review older receipts before settling."
+          : "All caught up.",
+      ))
+  );
+}
+function historyPage() {
+  return (
+    title("Payment history") +
+    '<input id="query" type="search" placeholder="Search name, method or order" aria-label="Search payments">' +
+    '<details id="filters"><summary>Filters</summary>' +
+    row(
+      sel("person", "Member", { "": "Everyone", ...members() }),
+      sel("unit", "Currency", { "": "All", ...currencies }),
+    ) +
+    row(
+      '<label>From<input type="date" id="since"></label>',
+      '<label>To<input type="date" id="until"></label>',
+    ) +
+    btn("clearFilters", "Clear filters", "linkBtn") +
+    '</details><div id="results"></div>'
+  );
+}
+function historyRows() {
+  const query = val("query").toLowerCase(),
+    person = val("person"),
+    currency = val("unit");
+  const rows = [...t.events, ...t.audit].sort((a, b) => b.at - a.at);
+  let day = "",
+    html = "";
+  for (const e of rows) {
+    const d = new Date(e.at),
+      date = [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0"),
+      ].join("-");
+    if (
+      (val("since") && date < val("since")) ||
+      (val("until") && date > val("until"))
+    )
+      continue;
+    if (person && ![e.member, e.payer, e.by].includes(person)) continue;
+    if (currency && ![e.from, e.to].includes(currency)) continue;
+    const parts = list(e.parts || [], (p) =>
+      spread(
+        esc(p.order) +
+          " · " +
+          esc(t.orders.find((o) => o.id === p.order)?.title || "Archived"),
+        money(
+          p.value,
+          p.currency ||
+            e.additional?.find((x) => x.order === p.order)?.from ||
+            e.from,
+        ),
+      ),
+    );
+    const titleText = e.kind
+      ? esc(e.title) + " · " + esc(e.order)
+      : direction(e);
+    const tag = e.kind
+      ? {
+          deleteOrder: "Deleted",
+          edit: "Edited",
+          undoReceipt: "Receipt undone",
+        }[e.kind]
+      : e.reversed
+        ? "Reversed"
+        : e.pending
+          ? "Pending"
+          : "Settled";
+    if (
+      query &&
+      ![titleText, e.method, parts, e.id, tag, named(e.by)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
+    )
+      continue;
+    if (day !== date) {
+      day = date;
+      html +=
+        '<h3 class="day">' +
+        d.toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }) +
+        "</h3>";
+    }
+    const time = d.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    html +=
+      '<details class="payline"><summary><span>' +
+      titleText +
+      "<small>" +
+      time +
+      " · " +
+      tag +
+      "</small></span>" +
+      (e.kind ? "" : money(e.net, e.to)) +
+      "</summary>" +
+      (e.kind
+        ? "By " + who(e.by)
+        : spread(esc(e.method), money(e.base, e.from)) +
+          parts +
+          feeSummary(e.fees || [], e.to) +
+          (e.total ? spread("Sender cost", money(e.total, e.to)) : "") +
+          (e.ratio
+            ? "<p>Rate · " +
+              esc(e.ratio.net) +
+              " / " +
+              esc(e.ratio.source) +
+              "</p>"
+            : "<p>" + esc(e.source) + " " + esc(e.rate) + "</p>") +
+          (e.confirmedBy
+            ? "<p>Confirmed by " + who(e.confirmedBy) + "</p>"
+            : "") +
+          (e.reversed
+            ? "<p>" + esc(e.reversed.reason) + "</p>"
+            : t.owner
+              ? btn(
+                  "reverse:" + e.id,
+                  e.pending ? "Cancel report" : "Reverse payment",
+                  "danger",
+                )
+              : "")) +
+      "</details>";
+  }
+  $("results").innerHTML = html || card("No matching payments.");
+}
+function payment(r) {
+  const credit = t.orders.filter((o) =>
+    r.items.some((i) => i.id === o.id && i.value > 0),
+  );
+  const ref = credit.find((o) => o.receipt && o.original !== o.currency);
+  const other = ref
+    ? t.pairs.find(
+        (x) =>
+          x.payer === r.payer &&
+          x.member === r.member &&
+          x.c === ref.original &&
+          x.available,
+      )
+    : null;
+  return (
+    title(direction(r)) +
+    hero("Available to settle", money(r.available, r.c)) +
+    card(
+      input("value", "Partial payment (blank for all)", "", true) +
         row(
           sel("from", "From", { [r.c]: currencies[r.c] }),
           currency("to", "To", r.c),
         ) +
         rateFields() +
-        "<details><summary>Use a previous exchange rate</summary><p>Enter the original and net amounts from a receipt.</p>" +
+        "<details><summary>Use a receipt rate</summary>" +
         row(
           input("src", "Original amount", "", true),
           input("dst", "Net received", "", true),
         ) +
         "</details>" +
-        (others.length
-          ? "<h2>Use this rate for prior balances</h2><p>Keep the destination currency and select a single withdrawal.</p>" +
-            list(others, (o) =>
-              box(
-                "additional",
-                o.id,
-                o.title +
-                  " · " +
-                  fmt(o.left[r.id], o.currency) +
-                  " " +
-                  o.currency,
-              ),
+        (other
+          ? "<h2>Include older balances at receipt rate</h2>" +
+            list(
+              other.items.filter((i) => i.value > 0),
+              (i) =>
+                box(
+                  "additional",
+                  i.id,
+                  i.title + " · " + fmt(i.value, other.c) + " " + other.c,
+                ),
             )
           : "") +
         input("method", "Payment method", "Manual transfer") +
         fees([], true) +
-        btn("previewPay", "Preview payment", "primary"),
+        (t.owner
+          ? box("direct", "yes", "Finalize directly as owner", false)
+          : "") +
+        btn("previewPay", "Review payment", "primary"),
     )
   );
 }
+
 function team() {
   return (
     title("Team") +
+    (t.owner
+      ? "<details><summary>Ledger settings</summary>" +
+        spread(esc(t.title), esc(t.id.slice(-6))) +
+        btn("resetFinance", "Reset finances", "danger") +
+        "</details>"
+      : "") +
     card(
       spread(
         "<b>" + esc(t.title) + "</b>",
@@ -1112,7 +1382,7 @@ function team() {
             : ""),
       ),
     ) +
-    btn("refresh", "Refresh ledger") +
+    "" +
     (t.owner
       ? card(
           "<h2>Backup</h2><p>" +
@@ -1138,15 +1408,16 @@ function go(next, id, c) {
         ? draft.data
         : t.orders.find((o) => o.id === id)?.data,
     );
-  } else if (next === "pay")
-    root.innerHTML = payment(balances().find((r) => r.id === id && r.c === c));
+  } else if (next === "pay") root.innerHTML = payment(payPair);
   else if (next === "inspect") {
   } else if (next === "orders")
     root.innerHTML =
       title("Orders") +
       actions(
         can("create") ? btn("new", "+ New order") : "",
-        t.owner ? btn("collect", "Batch receipt") : "",
+        t.orders.some((o) => o.canCollect && o.status === "done" && o.receiver)
+          ? btn("collect", "Batch receipt")
+          : "",
       ) +
       (list(
         t.orders.slice().reverse(),
@@ -1162,11 +1433,12 @@ function go(next, id, c) {
   else
     root.innerHTML = {
       home,
-      calc: calculator,
+      history: historyPage,
       balances: accounts,
       team,
       collect: receiptForm,
     }[next]();
+  if (next === "history") historyRows();
   if (next === "inspect") {
     let o = t.orders.find((x) => x.id === id);
     root.innerHTML = order(o);
@@ -1190,8 +1462,6 @@ function go(next, id, c) {
     }
   }
   if (next === "home") setFast(fastCache?.team === t.id ? fastCache : {});
-  if (next === "orders" || next === "balances" || next === "inspect")
-    root.insertAdjacentHTML("beforeend", btn("refresh", "Refresh", "linkBtn"));
   if (next === "new") updateMethod();
   if (next === "pay") updateRate();
   $("nav").innerHTML = list(Object.entries(tabs), ([key, [label, path]]) =>
@@ -1244,9 +1514,267 @@ const feeSummary = (fees, c) =>
       money(f.cost, c),
     ),
   );
+function download(body) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([body], { type: "application/octet-stream" }),
+  );
+  a.download = "orders-" + t.id.slice(-6) + "-" + Date.now() + ".backup";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function resetFlow() {
+  const b = await api({ team: t.id, type: "resetPreview" });
+  check(t.id === b.id && t.rev === b.rev, "Refresh the team first");
+  const code = "RESET " + b.id.slice(-6);
+  modal(
+    title("Reset finances") +
+      "<p>" +
+      esc(b.title) +
+      " · " +
+      esc(b.id) +
+      "</p>" +
+      spread("Orders", b.orders) +
+      spread("Payments", b.events) +
+      spread("Pending", b.pending) +
+      spread("Members kept", b.members) +
+      list(t.pairs, (r) => spread(direction(r), money(r.total, r.c))) +
+      "<p>Erase orders, contributions, payments and financial history for this team only. Keep members and permissions. Restoring creates a separate team without linked members.</p>" +
+      btn("resetDownload", "Download verified backup") +
+      box("backupOK", "yes", "I saved the backup") +
+      input("resetCode", "Type " + code),
+    async () => {
+      check(
+        checked("backupOK").length &&
+          val("resetCode") === code &&
+          $("resetDownloadState")?.dataset.ready === "yes",
+        "Save the backup and enter the code first.",
+      );
+      await save(
+        { type: "resetFinance", body: b.body, confirm: code },
+        "orders",
+      );
+      fastCache = null;
+      draft = null;
+    },
+    "Reset this ledger",
+  );
+  const button = dialog.querySelector("[data-act=resetDownload]");
+  button.id = "resetDownloadState";
+  button.onclick = () => {
+    download(b.body);
+    button.dataset.ready = "yes";
+  };
+}
+async function changeOrder(change, id, data, previousReceiver) {
+  const o = t.orders.find((o) => o.id === id);
+  if (
+    !o.receiver &&
+    o.status === "received" &&
+    change !== "save" &&
+    !previousReceiver
+  ) {
+    return modal(
+      title("Verify previous receiver") + receiverField(),
+      () => {
+        check(val("receiver"), "Choose the member who received the money");
+        return changeOrder(change, id, data, val("receiver"));
+      },
+      "Review changes",
+    );
+  }
+  const a = {
+    team: t.id,
+    change,
+    id,
+    data,
+    rev: t.rev,
+    receiver: o.receiver || previousReceiver,
+  };
+  const r = await api({ ...a, type: "previewChange" });
+  const label = {
+    save: "Save changes",
+    deleteOrder: "Delete order",
+    undoReceipt: "Undo receipt",
+  }[change];
+  function describe(d, n) {
+    return n === 0
+      ? "Settled"
+      : (n > 0 ? direction(d) : who(d.member) + " → " + who(d.payer)) +
+          " " +
+          money(Math.abs(n), d.c);
+  }
+  modal(
+    title(label) +
+      "<p>" +
+      esc(o.title) +
+      "</p>" +
+      (r.final ? summary(r.final, r.currency) : "") +
+      list(r.diffs, (d) =>
+        card(
+          spread("Before", describe(d, d.before)) +
+            spread("After", describe(d, d.after)),
+        ),
+      ) +
+      (r.pending
+        ? "<p>Pending payments keep their original amounts.</p>"
+        : "") +
+      "<p>Recorded payments stay in history. This does not transfer money.</p>",
+    () => save({ ...a, type: change }, "orders"),
+    label,
+  );
+}
+let checking = false,
+  busy = 0;
+async function refresh(manual = false) {
+  if (!t || checking || busy || document.hidden) return;
+  checking = true;
+  const original = t,
+    here = page;
+  try {
+    const info = await api({ type: "sync", team: t.id });
+    if (t !== original || busy || here !== page) return;
+    if (info.rev === t.rev && !manual) {
+      $("syncNote").hidden = true;
+      return;
+    }
+    if (info.epoch !== t.epoch) {
+      dialog.close();
+      draft = null;
+      fastCache = null;
+      await load(t.id);
+      go("home");
+      toast("Ledger reset");
+      return;
+    }
+    if (
+      dialog.open ||
+      ["new", "pay", "collect"].includes(page) ||
+      root.querySelector("input:focus,select:focus") ||
+      (page === "team" &&
+        [...root.querySelectorAll("input")].some((x) => x.value))
+    ) {
+      if (info.rev !== t.rev) {
+        $("syncNote").textContent =
+          "New data available. Review changes before saving.";
+        $("syncNote").hidden = false;
+        if (manual && !dialog.open) {
+          const fresh = await api({ type: "get", team: t.id });
+          if (t !== original || page !== here) return;
+          const prev = t.orders.find((o) => o.id === editId),
+            latest = fresh.orders.find((o) => o.id === editId);
+          const details =
+            here === "new" && prev
+              ? "<p>" +
+                esc(prev.title) +
+                " → " +
+                esc(latest?.title || "Deleted") +
+                "</p>" +
+                spread(
+                  "Logged cash",
+                  prev.progress + " → " + (latest?.progress ?? 0),
+                ) +
+                (latest?.net != null
+                  ? spread("Updated net", money(latest.net, latest.original))
+                  : "")
+              : "";
+          modal(
+            title("Ledger changed") +
+              details +
+              "<p>Back keeps your unsaved inputs. Reload discards this form and opens the updated list.</p>",
+            () => {
+              dialog.close();
+              draft = false;
+              t = fresh;
+              go(
+                here === "pay"
+                  ? "balances"
+                  : here === "team"
+                    ? "team"
+                    : "orders",
+              );
+              $("syncNote").hidden = true;
+            },
+            "Reload",
+          );
+        }
+      } else if (manual) toast("Up to date");
+      return;
+    }
+    const next = await api({ type: "get", team: t.id });
+    if (
+      t !== original ||
+      page !== here ||
+      busy ||
+      dialog.open ||
+      root.querySelector("input:focus,select:focus")
+    )
+      return;
+    const y = window.scrollY;
+    const opened = [...root.querySelectorAll("details[open]")].map(
+      (d) => d.dataset.key || d.querySelector("summary")?.textContent,
+    );
+    const filters = Object.fromEntries(
+      ["query", "since", "until", "person", "unit"].map((k) => [k, val(k)]),
+    );
+    t = next;
+    $("teams").innerHTML = opts(
+      Object.fromEntries(t.teams.map((x) => [x.id, x.title])),
+      t.id,
+    );
+    go(
+      page === "inspect" && !t.orders.some((o) => o.id === active)
+        ? "orders"
+        : page,
+      active,
+    );
+    if (page === "history") {
+      for (const [id, v] of Object.entries(filters)) $(id).value = v;
+      historyRows();
+    }
+    for (const d of root.querySelectorAll("details"))
+      d.open = opened.includes(
+        d.dataset.key || d.querySelector("summary")?.textContent,
+      );
+    window.scrollTo(0, y);
+    $("syncNote").hidden = true;
+    if (manual) toast("Updated");
+  } catch (e) {
+    $("syncNote").hidden = false;
+    $("syncNote").textContent = "Could not refresh. Showing last saved data.";
+  } finally {
+    checking = false;
+  }
+}
+setInterval(() => refresh(), 20000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refresh();
+});
+
 async function click(el) {
   const [k, id, c] = el.dataset.act.split(":");
 
+  if (k === "resetFinance") return resetFlow();
+  if (k === "new") {
+    fastCache = null;
+    return go("home");
+  }
+  if (k === "clearFilters") return go("history");
+  if (k === "settle") {
+    payPair = t.pairs[Number(id)];
+    return go("pay", payPair.member);
+  }
+  if (k === "confirmPayment") {
+    const e = t.events.find((e) => e.id === id);
+    return modal(
+      title("Confirm payment") +
+        spread(direction(e), money(e.net, e.to)) +
+        "<p>Verify the transfer before confirming.</p>",
+      () => save({ type: "confirmPayment", id }, "balances"),
+      "Confirm received",
+    );
+  }
+  if (k === "deleteOrder" || k === "undoReceipt") return changeOrder(k, id);
   if (k === "sample") {
     setFast({ qty: "7", price: "4.46", count: "6" });
     return;
@@ -1292,14 +1820,7 @@ async function click(el) {
     return;
   }
   if (k === "inspect") return go("inspect", id);
-  if (k === "splitTab" || k === "fxTab") {
-    $("tabSplit").hidden = k !== "splitTab";
-    $("tabFx").hidden = k !== "fxTab";
-    for (const n of root.querySelectorAll(".switcher button"))
-      n.classList.toggle("active", n === el);
-    return;
-  }
-  if (["team", "orders", "balances"].includes(k) && !demo) {
+  if (["team", "orders", "history", "balances"].includes(k) && !demo) {
     $("teams").disabled = true;
     try {
       await load(t.id);
@@ -1326,15 +1847,6 @@ async function click(el) {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     return;
   }
-  if (k === "refresh") {
-    await load(t.id);
-    return go(page, active);
-  }
-  if (k === "example") {
-    go("calc");
-    $("gross").value = "21";
-    return click(root.querySelector("[data-act=quick]"));
-  }
   if (k === "fee" || k === "payfee")
     return $("feeList").insertAdjacentHTML(
       "beforeend",
@@ -1351,51 +1863,6 @@ async function click(el) {
     if (k === "rob") $("targetBox").open = true;
     if (k === "rob" && !val("target")) $("target").value = "6M";
     return;
-  }
-  if (k === "quick") {
-    let n = +latin(val("count"));
-    check(
-      Number.isInteger(n) && n >= 1 && n <= 100,
-      "Choose between 1 and 100 people",
-    );
-    let data = {
-      currency: val("currency"),
-      gross: val("gross"),
-      people: Array.from({ length: n }, (_, i) => "m" + i),
-      fees: readFees(),
-    };
-    let q = quote(data);
-    $("answer").innerHTML =
-      hero(
-        "Net",
-        money(q.net, data.currency),
-        "<p>" +
-          [...new Set(Object.values(q.shares))]
-            .map(
-              (s) =>
-                Object.values(q.shares).filter((x) => x === s).length +
-                " people × " +
-                money(s, data.currency),
-            )
-            .join("<br>") +
-          "</p>",
-      ) + (can("create") ? btn("keep", "Save as order") : "");
-    return;
-  }
-  if (k === "keep") {
-    check(
-      t.members.length >= +latin(val("count")),
-      "Add the participants to your team first",
-    );
-    draft = {
-      data: {
-        currency: val("currency"),
-        gross: val("gross"),
-        people: t.members.slice(0, +latin(val("count"))).map((m) => m.id),
-        fees: readFees(),
-      },
-    };
-    return go("new");
   }
   if (k === "online") {
     let from = val("from"),
@@ -1441,6 +1908,9 @@ async function click(el) {
     let data = readOrder(),
       q = quote(data);
     check(data.title, "Enter an order name");
+    check(data.receiver, "Choose the receiver");
+    if (editId && t.orders.find((o) => o.id === editId)?.status === "received")
+      return changeOrder("save", editId, data);
     return modal(
       title(esc(data.title)) +
         hero("Net to split", money(q.net, data.currency)) +
@@ -1461,7 +1931,7 @@ async function click(el) {
   if (k === "done" || k === "cancel")
     return modal(
       k === "done"
-        ? "Mark as delivered? The owner still needs to confirm receipt."
+        ? "Mark as delivered? The receiver or owner must confirm receipt."
         : "Cancel this order?",
       () => save({ type: k, id }),
     );
@@ -1564,8 +2034,10 @@ async function click(el) {
     let a = {
       team: t.id,
       member: active,
+      payer: payPair.payer,
+      pending: !t.owner || !checked("direct").length,
       additional: checked("additional"),
-      ids: checked("selected"),
+
       from: val("from"),
       to: val("to"),
       value: val("value"),
@@ -1574,7 +2046,7 @@ async function click(el) {
       method: val("method"),
       fees: readFees(),
     };
-    check(a.ids.length, "Select at least one order");
+
     if (val("src") || val("dst")) {
       a.ratio = { source: val("src"), net: val("dst") };
       a.source = "Receipt rate";
@@ -1582,7 +2054,7 @@ async function click(el) {
     }
     let p = await api({ ...a, type: "previewPay" });
     return modal(
-      title("Pay " + who(active)) +
+      title(direction(payPair)) +
         hero("Member receives", money(p.net, p.to)) +
         spread("Original amount", money(p.base, p.from)) +
         list(p.additional, (x) =>
@@ -1596,7 +2068,7 @@ async function click(el) {
         spread("Remaining on selected orders", money(p.after, p.from)) +
         "<p>Pay outside the bot. Confirm only after sending the money.</p>",
       () => save({ ...a, type: "pay" }, "balances"),
-      "I paid this amount",
+      a.pending ? "Mark as paid" : "Finalize as owner",
     );
   }
   if (k === "reverse")
@@ -1678,12 +2150,15 @@ document.addEventListener("click", async (e) => {
   let el = e.target.closest("button[data-act]");
   if (e.target.readOnly) e.target.select();
   if (!el || el.disabled) return;
+  if (el.dataset.act === "refresh") return refresh(true);
+  busy++;
   el.disabled = true;
   try {
     await click(el);
   } catch (e) {
     error(e);
   } finally {
+    busy--;
     el.disabled = false;
   }
 });
@@ -1720,6 +2195,7 @@ function updateRate() {
   $("src").closest("details").hidden = hide;
 }
 root.addEventListener("input", (e) => {
+  if (page === "history") return historyRows();
   if (e.target.id === "split") updateMethod();
   if (page === "home") {
     if (e.target.id === "players") resetWeights();

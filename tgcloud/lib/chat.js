@@ -209,10 +209,7 @@ export async function chat(api, store, user, text, op, botId) {
     if (cmd === "/pay" || cmd === "/confirm") {
       v = v?.replace(",", ".");
       check(
-        t.owner &&
-          /^m\d+$/.test(id) &&
-          /^\d{1,12}(\.\d{1,2})?$/.test(v) &&
-          v.length < 15,
+        /^m\d+$/.test(id) && /^\d{1,12}(\.\d{1,2})?$/.test(v) && v.length < 15,
         "Example /pay m2 USD 5",
       );
       let a = {
@@ -229,7 +226,9 @@ export async function chat(api, store, user, text, op, botId) {
       if (cmd === "/confirm") {
         check(t.rev === Number(rev) && team === t.id, "Preview expired");
         await call({ ...a, type: "pay" });
-        return await send("Payment recorded.");
+        return await send(
+          t.owner ? "Payment recorded." : "Awaiting confirmation.",
+        );
       }
       let p = await call(a);
       let data = ["confirm", id, c, v, t.rev, t.id].join(" ");
@@ -269,17 +268,31 @@ export async function chat(api, store, user, text, op, botId) {
             )
             .join("\n") || "No orders yet."),
       );
-    let lines = [];
-    for (let m of t.members)
-      for (let currency of ["EUR", "USD", "IRT", "IRR"]) {
-        let n = t.orders
-          .filter((o) => o.currency === currency)
-          .reduce((sum, o) => sum + (o.left?.[m.id] || 0), 0);
-        if (n)
-          lines.push(
-            m.id + " · " + m.label + "   " + fmt(n, currency) + " " + currency,
-          );
-      }
+    const label = (id) => t.members.find((m) => m.id === id)?.label || id;
+    const lines = t.pairs.map(
+      (r) =>
+        label(r.payer) +
+        " → " +
+        label(r.member) +
+        " · " +
+        fmt(r.total, r.c) +
+        " " +
+        r.c +
+        (r.available !== r.total
+          ? " (available " + fmt(r.available, r.c) + ")"
+          : ""),
+    );
+    for (let e of t.events.filter((x) => x.pending && !x.reversed))
+      lines.push(
+        "Pending · " +
+          label(e.payer) +
+          " → " +
+          label(e.member) +
+          " · " +
+          fmt(e.net, e.to) +
+          " " +
+          e.to,
+      );
     return await send(
       t.title + "\n" + (lines.join("\n") || "No outstanding balances."),
     );

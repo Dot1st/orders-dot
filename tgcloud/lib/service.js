@@ -18,9 +18,17 @@ export async function service(store, uid, a, user) {
     Number.isSafeInteger(uid) &&
       uid > 0 &&
       a &&
-      JSON.stringify(a).length <= (a.type === "restore" ? 4000000 : 50000),
+      JSON.stringify(a).length <=
+        (["restore", "resetFinance"].includes(a.type) ? 4000000 : 50000),
   );
   if (a.type === "quick") return quote(a.data);
+  if (a.type === "sync") {
+    check(typeof a.team === "string" && /^[a-f0-9]{24}$/.test(a.team));
+    const { value } = await store.read("team/" + a.team);
+    check(value, "Team not found");
+    actor(value, uid);
+    return { rev: value.rev, epoch: value.epoch || 0 };
+  }
   const personal = store.personal(uid),
     key = "user/" + uid;
   let idx = await store.read(key),
@@ -103,6 +111,61 @@ export async function service(store, uid, a, user) {
     return { ...view(t, uid), teams: list };
   }
   actor(t, uid);
+  if (a.type === "resetPreview") {
+    check(t.owner === uid, "Only the owner can reset");
+    const snapshot = {
+      ...t,
+      format: 1,
+      requests: [],
+      invites: [],
+      ops: [],
+      members: t.members.map((m) =>
+        m.uid === uid ? m : { id: m.id, label: m.label, rights: [] },
+      ),
+    };
+    const body = await store.backup(uid, snapshot);
+    check(
+      body.length < 3900000 && store.restore(uid, body).rev === t.rev,
+      "Backup verification failed",
+    );
+    return {
+      body,
+      rev: t.rev,
+      id,
+      title: t.title,
+      orders: t.orders.length,
+      events: t.events.length,
+      pending: t.events.filter((e) => e.pending && !e.reversed).length,
+      members: t.members.length,
+    };
+  }
+  if (a.type === "resetFinance") {
+    check(
+      t.owner === uid &&
+        a.team === t.id &&
+        a.rev === t.rev &&
+        a.confirm === "RESET " + id.slice(-6),
+      "Check the team, revision and confirmation",
+    );
+    const copy = store.restore(uid, a.body);
+    check(
+      copy.id === id &&
+        copy.rev === t.rev &&
+        copy.owner === uid &&
+        copy.format === 1 &&
+        JSON.stringify(copy.orders) === JSON.stringify(t.orders) &&
+        JSON.stringify(copy.events) === JSON.stringify(t.events),
+      "Backup is out of date",
+    );
+    t.orders = [];
+    t.events = [];
+    t.audit = [];
+    t.ops = [];
+    t.rev++;
+    t.epoch = t.rev;
+    await store.write(path, record.version, t);
+    return { state: view(t, uid) };
+  }
   if (a.type === "backup") {
     check(t.owner === uid);
     const copy = {
@@ -120,7 +183,8 @@ export async function service(store, uid, a, user) {
   if (a.type === "draft" || a.type === "readDraft") {
     const draftKey = "draft/" + id + "/" + uid;
     const d = await store.read(draftKey);
-    if (a.type === "readDraft") return d.value || {};
+    if (a.type === "readDraft")
+      return d.value?.rev >= (t.epoch || 0) ? d.value : {};
     check(a.rev === t.rev);
     await store.write(draftKey, d.version, {
       data: a.data,
