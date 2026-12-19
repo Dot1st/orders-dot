@@ -4,10 +4,11 @@ export default async function () {
     short_description:
       "Orders.Dot | Split income, track fees and settle up with your team",
   });
-  await api.setMyDescription({
-    description:
-      "Split net earnings, track fees in multiple currencies and see who is owed what. Tap Start to begin. Payments happen outside the bot.",
-  });
+  const description =
+    "Split team earnings, account for fees, and track what each person is owed across currencies. Record payments here after you send them.";
+  for (const language_code of ["", "en", "fa"]) {
+    await api.setMyDescription({ description, language_code });
+  }
   await api.setMyCommands({
     commands: Object.entries({
       start: "Start and help",
