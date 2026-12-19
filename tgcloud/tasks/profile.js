@@ -11,7 +11,9 @@ export default async function () {
   }
   await api.setMyCommands({
     commands: Object.entries({
-      start: "Start and help",
+      start: "Split an order",
+      help: "All commands",
+      run: "Millions, price per million, people",
       calc: "Quick split",
       fx: "Currency exchange",
       members: "List members",

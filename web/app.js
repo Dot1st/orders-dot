@@ -1,3 +1,4 @@
+import { splitRun } from "../tgcloud/lib/split.js";
 import {
   House,
   Wallet,
@@ -421,60 +422,257 @@ function compact(o) {
     "entry",
   );
 }
+let fastCache;
 function home() {
-  const listAll = balances();
-  const totals = units
-    .map((c) => [
-      c,
-      listAll.filter((r) => r.c === c).reduce((a, r) => a + r.n, 0),
-    ])
-    .filter((x) => x[1]);
-  const count = (status) => t.orders.filter((o) => o.status === status).length;
-  const waiting = count("done");
-  let shown =
-    totals.map(([c, n]) => money(n, c)).join("<br>") ||
-    "<bdi>0.00 <em>USD</em></bdi>";
+  const waiting = t.orders.filter((o) => o.status === "done").length;
   return (
-    '<section class="summaryBox">' +
-    waves +
-    btn(
-      "balances",
-      "<span>" +
-        (t.owner ? "Team balance" : "Visible balance") +
-        "</span>" +
-        icon(ArrowUpRight),
-      "jump",
+    '<div class="sectionHead"><h1>Split an order</h1>' +
+    btn("sample", "Try example", "linkBtn") +
+    "</div>" +
+    '<section class="fast"><div class="switcher">' +
+    btn("perM", "Per million", "active") +
+    btn("flat", "Total price") +
+    "</div>" +
+    '<div id="perMFields">' +
+    row(
+      input("millions", "Millions", "", true, "7"),
+      input("unitPrice", "Price per 1M", "", true, "4.46"),
     ) +
-    "<strong>" +
-    shown +
-    '</strong><div class="statsRow"><span><i></i>' +
-    count("open") +
-    " active</span><span><i></i>" +
-    waiting +
-    " awaiting receipt</span></div></section>" +
-    '<div class="shortcuts">' +
-    (can("create") ? btn("new", "New order", "primary") : "") +
-    btn("calc", icon(Calculator) + "Quick split") +
     "</div>" +
+    '<div id="flatFields" hidden>' +
+    input("flatPrice", "Order total", "", true, "31.22") +
+    "</div>" +
+    row(
+      input("players", "People", "", true, "6"),
+      currency("fastCurrency", "Currency"),
+    ) +
+    '<div id="quickFees"></div>' +
+    btn("extraFee", "+ Add fee or tax", "linkBtn") +
+    '<div class="methodLabel">Split by</div><div class="switcher">' +
+    btn("basis:equal", "Equal", "active") +
+    btn("basis:time", "Time") +
+    btn("basis:cash", "Cash") +
+    "</div>" +
+    '<div id="weights"></div></section><section id="liveResult" aria-live="polite"></section>' +
     (waiting && t.owner
-      ? btn(
-          "collect",
-          icon(Coins) + "Confirm receipt" + icon(ChevronRight),
-          "entry",
-        )
+      ? btn("collect", "Confirm receipt · " + waiting, "entry")
       : "") +
-    '<div class="sectionHead"><h2>Recent orders</h2>' +
-    btn("orders", "View all " + icon(ChevronRight), "linkBtn") +
-    "</div>" +
     (t.orders.length
-      ? card(list(t.orders.slice(-4).reverse(), compact))
-      : '<section class="blank"><div class="stack">' +
-        icon(Receipt) +
-        "</div><h2>No orders yet</h2><p>Start a new order or try a sample split to see how earnings are shared.</p>" +
-        btn("example", "Try a $21 split " + icon(MoveRight), "linkBtn") +
-        "</section>")
+      ? '<div class="sectionHead"><h2>Recent orders</h2>' +
+        btn("orders", "View all", "linkBtn") +
+        "</div>" +
+        card(list(t.orders.slice(-3).reverse(), compact))
+      : "")
   );
 }
+let method = "equal",
+  flat = false;
+function fastFees() {
+  return Array.from(document.querySelectorAll("#quickFees .row"), (r) => ({
+    label: "Fee",
+    value: r.querySelector("input").value || "0",
+    percent: r.querySelector("select").value === "percent",
+  }));
+}
+function addFastFee(f = {}) {
+  const id = "cost" + ++serial;
+  $("quickFees").insertAdjacentHTML(
+    "beforeend",
+    row(
+      input(id, "Fee or tax", f.value, true, "0"),
+      sel(
+        id + "unit",
+        "Type",
+        { percent: "Percent", fixed: "Fixed" },
+        f.percent === false ? "fixed" : "percent",
+      ),
+      btn("dropFee", "Remove", "linkBtn"),
+    ),
+  );
+}
+function resetWeights() {
+  const n = Number(latin(val("players")));
+  const old = [...$("weights").querySelectorAll("input")].map((e) => e.value);
+  $("weights").innerHTML =
+    method === "equal" || !Number.isInteger(n) || n < 1 || n > 100
+      ? ""
+      : "<p>" +
+        (method === "cash"
+          ? "Enter cash for each player, e.g. 300K or 2M."
+          : "Enter minutes played by each person.") +
+        "</p>" +
+        Array.from({ length: n }, (_, i) =>
+          input(
+            "weight" + i,
+            "Player " + (i + 1),
+            old[i],
+            method === "time",
+            method === "cash" ? "1M" : "60",
+          ),
+        ).join("");
+}
+function fastState() {
+  return {
+    team: t.id,
+    flat,
+    method,
+    qty: val("millions"),
+    price: val("unitPrice"),
+    total: flat ? val("flatPrice") : undefined,
+    count: val("players"),
+    currency: val("fastCurrency"),
+    fees: fastFees(),
+    values: [...$("weights").querySelectorAll("input")].map((e) => e.value),
+  };
+}
+function drawFast() {
+  let s = (fastCache = fastState()),
+    box = $("liveResult");
+  if (!s.count || (!flat && (!s.qty || !s.price)) || (flat && !s.total)) {
+    box.innerHTML =
+      '<p class="hint">Enter the ' +
+      (flat ? "total and headcount" : "quantity, price and headcount") +
+      " to see everyone’s share.</p>";
+    return;
+  }
+  try {
+    const q = splitRun(s),
+      cash = (n) => money(n, s.currency);
+    let parts = [];
+    if (method === "equal") {
+      for (let n of new Set(q.shares)) {
+        const a = q.shares.indexOf(n) + 1,
+          b = q.shares.lastIndexOf(n) + 1;
+        parts.push(
+          spread(
+            a === 1 && b === q.shares.length
+              ? "Each person"
+              : a === b
+                ? "Player " + a
+                : "Players " + a + "–" + b + " each",
+            cash(n),
+          ),
+        );
+      }
+    } else parts = q.shares.map((n, i) => spread("Player " + (i + 1), cash(n)));
+    box.innerHTML =
+      '<article class="total live">' +
+      spread("Order total", cash(q.gross)) +
+      (q.gross !== q.net
+        ? spread("Fees & taxes", "− " + cash(q.gross - q.net)) +
+          spread("To split", cash(q.net))
+        : "") +
+      "<hr>" +
+      parts.join("") +
+      "</article>" +
+      actions(
+        btn("copySplit", "Copy results"),
+        can("create") ? btn("record", "Save order", "primary") : "",
+      );
+  } catch (e) {
+    box.innerHTML = '<p class="hint">' + esc(e.message) + "</p>";
+  }
+}
+function setFast(s = {}) {
+  flat = !!s.flat;
+  method = s.method || "equal";
+  $("perMFields").hidden = flat;
+  $("flatFields").hidden = !flat;
+  for (let b of root.querySelectorAll(".switcher button"))
+    b.classList.toggle(
+      "active",
+      [flat ? "flat" : "perM", "basis:" + method].includes(b.dataset.act),
+    );
+  $("millions").value = s.qty || "";
+  $("unitPrice").value = s.price || "";
+  $("players").value = s.count || "";
+  $("flatPrice").value = s.total || "";
+  $("fastCurrency").value = s.currency || "USD";
+  $("quickFees").innerHTML = "";
+  (s.fees || []).forEach(addFastFee);
+  $("weights").innerHTML = "";
+  resetWeights();
+  (s.values || []).forEach((v, i) => {
+    if ($("weight" + i)) $("weight" + i).value = v;
+  });
+  drawFast();
+}
+function record() {
+  const s = fastState(),
+    q = splitRun(s);
+  const fields = q.shares
+    .map((amount, i) => {
+      let choices = Object.fromEntries(
+        t.members.map((m) => [m.id, m.label + " · " + m.id]),
+      );
+      if (t.owner) choices.add = "+ New player";
+      const selected = t.members[i]?.id || "add";
+      return (
+        '<div class="assign">' +
+        sel(
+          "player" + i,
+          "Player " + (i + 1) + " · " + money(amount, s.currency),
+          choices,
+          selected,
+        ) +
+        (t.owner
+          ? '<div id="aliasBox' +
+            i +
+            '" ' +
+            (selected === "add" ? "" : "hidden") +
+            ">" +
+            input("alias" + i, "Name or alias") +
+            "</div>"
+          : "") +
+        "</div>"
+      );
+    })
+    .join("");
+  modal(
+    title("Save order") +
+      input(
+        "quickTitle",
+        "Order name",
+        flat ? "Team order" : "Rob Run · Dirty Cash",
+      ) +
+      fields +
+      "<p>Save as open. Confirm delivery and receipt in Orders before paying out.</p>",
+    async () => {
+      let aliases = q.shares.map((_, i) =>
+        val("player" + i) === "add"
+          ? { label: val("alias" + i) }
+          : { id: val("player" + i) },
+      );
+      const data = {
+        ...q.data,
+        title: val("quickTitle"),
+        distribution: s.method,
+        contributions: s.values,
+      };
+      if (!t.owner) {
+        const ids = aliases.map((x) => x.id);
+        if (data.fixed)
+          data.fixed = Object.fromEntries(
+            ids.map((id, i) => [id, data.fixed["p" + i]]),
+          );
+        data.people = ids;
+      }
+      await save(
+        { type: "save", data, aliases: t.owner ? aliases : undefined },
+        "orders",
+      );
+      fastCache = null;
+    },
+    "Save order",
+  );
+}
+dialog.addEventListener("change", (e) => {
+  if (e.target.id.startsWith("player")) {
+    let wrapper = $("aliasBox" + e.target.id.slice(6));
+    if (wrapper) wrapper.hidden = e.target.value !== "add";
+  }
+});
+
 function feeRow(f = {}, pay = false) {
   let k = "f" + ++serial;
   return (
@@ -893,6 +1091,7 @@ function go(next, id, c) {
       section.append(end);
     }
   }
+  if (next === "home") setFast(fastCache?.team === t.id ? fastCache : {});
   if (next === "pay") updateRate();
   $("nav").innerHTML = list(Object.entries(tabs), ([key, [label, path]]) =>
     btn(key, icon(path) + label, next === key ? "active" : ""),
@@ -946,6 +1145,51 @@ const feeSummary = (fees, c) =>
   );
 async function click(el) {
   const [k, id, c] = el.dataset.act.split(":");
+
+  if (k === "sample") {
+    setFast({ qty: "7", price: "4.46", count: "6" });
+    return;
+  }
+  if (k === "extraFee") {
+    addFastFee();
+    drawFast();
+    return;
+  }
+  if (k === "dropFee") {
+    el.closest(".row").remove();
+    drawFast();
+    return;
+  }
+  if (k === "record") return record();
+  if (k === "copySplit") {
+    const message = [...$("liveResult").querySelectorAll(".spread")]
+      .map((r) => r.innerText.replace(/\n/g, " · "))
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(message);
+      toast("Copied");
+    } catch {
+      modal(
+        '<textarea readonly rows="8" style="width:100%">' +
+          esc(message) +
+          "</textarea>",
+      );
+    }
+    return;
+  }
+  if (k === "perM" || k === "flat" || k === "basis") {
+    const state = fastState();
+    if (k === "basis" && method !== id) {
+      state.method = id;
+      state.values = [];
+    }
+    if (k !== "basis") {
+      state.flat = k === "flat";
+      state.total = val("flatPrice");
+    }
+    setFast(state);
+    return;
+  }
   if (k === "inspect") return go("inspect", id);
   if (k === "splitTab" || k === "fxTab") {
     $("tabSplit").hidden = k !== "splitTab";
@@ -1309,6 +1553,11 @@ function updateRate() {
   $("src").closest("details").hidden = hide;
 }
 root.addEventListener("input", (e) => {
+  if (page === "home") {
+    if (e.target.id === "players") resetWeights();
+    drawFast();
+    return;
+  }
   if (page === "pay" && e.target.id === "to") updateRate();
 
   if (page === "new" && $("title")) draft = { id: editId, data: readOrder() };

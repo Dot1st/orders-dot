@@ -638,3 +638,72 @@ button.entry:has(.info) {
 .orderRow summary {
   flex-wrap: wrap;
 }
+.fast {
+  padding: 14px 16px;
+  background: var(--panel);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+.fast .row label {
+  margin: 9px 0 0;
+}
+.fast button.linkBtn {
+  min-height: 36px;
+  margin: 3px 0;
+}
+.fast .switcher button.btn {
+  min-height: 34px;
+}
+.methodLabel {
+  font-weight: 550;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.live {
+  padding: 12px 18px;
+}
+.live .spread {
+  padding: 4px 0;
+}
+.live hr {
+  border-color: #ffffff30;
+  margin: 6px 0;
+}
+.live bdi {
+  font-size: 17px;
+  color: #8ef5d6;
+}
+.live .spread:first-child bdi {
+  color: white;
+  font-size: 15px;
+}
+.hint {
+  text-align: center;
+  padding: 10px 8px;
+}
+#weights label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0;
+}
+#weights .input {
+  width: 55%;
+  min-height: 38px;
+  margin-top: 0;
+}
+.assign {
+  border-top: 1px solid var(--line);
+}
+.sectionHead h1 {
+  font-size: 23px;
+}
+#quickFees .row > button {
+  flex: 0 0 auto;
+  margin: 0;
+}
+@media (max-width: 350px) {
+  .sectionHead h1 {
+    font-size: 20px;
+  }
+}

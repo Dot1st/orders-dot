@@ -20,9 +20,9 @@ with sync_playwright() as pw:
             if w!=810:
                 p.screenshot(path=str(Path(tempfile.gettempdir())/('od-'+str(w)+s+'.png')))
         pic("home")
-        hit("example")
+        hit("sample")
         pic("split")
-        assert "5.25" in p.inner_text("#answer")
+        assert "5.21" in p.inner_text("#liveResult") and "31.22" in p.inner_text("#liveResult")
         hit("team")
         for i in ['A','B','C']:
             fill('label',i)

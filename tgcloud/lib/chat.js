@@ -1,6 +1,9 @@
+import { splitMessage } from "./split.js";
 import { service } from "./service.js";
 import { fmt, amount, check, convert, quote, latin } from "./money.js";
 const help =
+  "Split an order in seconds.\n\nSend three numbers: millions, price per million, people.\n\n7m 4.46 6\n\nAdd a fee at the end if needed: 7m 4.46 6 5%\n\nFor time or cash contributions, tap Split an order.";
+const guide =
   "Orders.Dot  •  Team ledger\n\nSplit a payment four ways\n/calc 21 USD 4\nPercentage or fixed fee\n/calc 150 EUR 3 5%\n/calc 150 EUR 3 2.5\nConvert at a custom rate\n/fx 12 USD IRT 100000\n\n/members List members\n/new 21 USD m1,m2=6,m3\n/done o4 Mark delivered\n/balance Balances\n/orders Orders\n/add o2 300K Log contribution\n/pay m2 USD 5 Preview payment\n\nOpen the dashboard to manage orders, payouts and your team.";
 export function calculate(text) {
   let [, value, c, count, fee = "0"] = latin(text).split(/\s+/);
@@ -44,7 +47,7 @@ export async function chat(api, store, user, text, op, botId) {
     call = (a) => service(store, uid, a);
   let home = "https://app" + botId + ".tgcloud.ai/";
   let kb = [
-    [{ text: "Open dashboard", web_app: { url: home } }],
+    [{ text: "Split an order", web_app: { url: home } }],
     [
       { text: "Balances", callback_data: "balance" },
       { text: "Orders", callback_data: "orders" },
@@ -58,6 +61,9 @@ export async function chat(api, store, user, text, op, botId) {
       reply_markup: { inline_keyboard: keys },
     });
   try {
+    if (cmd === "/help") return await send(guide);
+    if (cmd === "/run" || /^\d+(?:\.\d+)?(?:m|mil|k)?\s+\d/i.test(latin(text)))
+      return await send(splitMessage(text));
     if (cmd === "/calc" || cmd === "/fx") return await send(calculate(text));
     if (cmd === "/privacy")
       return await send(

@@ -308,9 +308,38 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
     );
     let d = a.data;
     name(d.title);
+    if (a.aliases) {
+      check(
+        owner &&
+          !o &&
+          Array.isArray(a.aliases) &&
+          a.aliases.length === d.people.length &&
+          a.aliases.length <= 100,
+      );
+      let fixed = {};
+      let people = a.aliases.map((entry, i) => {
+        let member = entry.id ? find(t.members, entry.id) : null;
+        if (!member) {
+          const label = name(entry.label);
+          check(
+            !t.members.some(
+              (m) => m.label.toLowerCase() === label.toLowerCase(),
+            ),
+            "Name already exists. Select that member instead.",
+          );
+          member = { id: next("m"), label, rights: [] };
+          t.members.push(member);
+        }
+        if (d.fixed?.[d.people[i]] != null)
+          fixed[member.id] = d.fixed[d.people[i]];
+        return member.id;
+      });
+      d = { ...d, people, fixed };
+    }
     check(["equal", "lines", "hold", "manual", undefined].includes(d.split));
     check(d.people.every((id) => t.members.some((m) => m.id === id)));
-    if (!owner) check(d.people.includes(me.id), "Include yourself in the order");
+    if (!owner)
+      check(d.people.includes(me.id), "Include yourself in the order");
     let calc = quote(d),
       target = d.target ? quantity(d.target) : 0;
     if (!o) {
@@ -384,7 +413,10 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       }
       case "allocate": {
         const o = find(t.orders, a.id);
-        check(o.status === "received" && o.unassigned > 0, "No remaining balance");
+        check(
+          o.status === "received" && o.unassigned > 0,
+          "No remaining balance",
+        );
         const entries = Object.entries(a.shares);
         check(entries.length > 0);
         for (let [member, value] of entries) {
@@ -434,7 +466,10 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
 }
 export function join(t, uid, token, label, now = Date.now()) {
   let i = t.invites.find((i) => i.token === token && i.until > now);
-  check(i && !t.members.some((m) => m.uid === uid), "This invitation is invalid or expired");
+  check(
+    i && !t.members.some((m) => m.uid === uid),
+    "This invitation is invalid or expired",
+  );
   t.requests.push({
     id: "j" + ++t.seq,
     member: i.member,

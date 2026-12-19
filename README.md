@@ -8,6 +8,10 @@
 
 The English interface uses Tailwind CSS, daisyUI, Lucide icons and a self-hosted Inter variable font. Persian and Arabic numerals are accepted in amount fields.
 
+## Split in seconds
+
+Send `7m 4.46 6` in the private bot chat for seven million at $4.46 each, split six ways. Append `5%` or a fixed fee. In Home, enter the same three numbers or select Total price. Time uses whole minutes and Cash accepts 300K or 2M. Save only when you want to track the order. The first players get any spare cents in an equal split.
+
 ## Local demo
 
 Use Node.js 24 and npm. No Telegram credentials are needed.
