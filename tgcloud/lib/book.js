@@ -52,23 +52,44 @@ export function balance(t, o, id) {
     ? (o.final[id] || 0) - payments.reduce((a, p) => a + p.value, 0)
     : 0;
 }
+
+const defaultRights = ["create", "edit", "done", "cancel"];
+function permissions(m) {
+  return m.customRights || m.rights?.length ? m.rights : defaultRights;
+}
+function recalculate(o) {
+  const mode = o.data.split;
+  if (!["liveCash", "liveTime"].includes(mode)) return;
+  const values = mode === "liveTime" ? o.minutes : o.progress;
+  const weights = o.data.people.map((id) => values?.[id] || 0);
+  const amounts = weights.some(Boolean)
+    ? allocate(o.calc.net, weights)
+    : weights;
+  o.calc.shares = Object.fromEntries(
+    o.data.people.map((id, i) => [id, amounts[i]]),
+  );
+  o.calc.remaining = weights.some(Boolean) ? 0 : o.calc.net;
+}
 export function view(t, uid) {
   let me = actor(t, uid),
     owner = t.owner === uid;
   let visible = (k) => owner || t.visible.includes(k);
   const members = t.members.map((m) => ({
     id: m.id,
-    label: m.id === me.id && !owner ? "Me" : m.label,
+    label: m.profile || m.label,
+    telegramId: m.uid,
+    isOwner: m.uid === t.owner,
     linked: !!m.uid,
-    ...(owner ? { rights: m.rights } : {}),
+    ...(owner ? { rights: permissions(m) } : {}),
   }));
   const orders = t.orders
     .filter((o) => owner || o.data.people.includes(me.id) || o.by === me.id)
     .map((o) => {
       const own = o.data.people.includes(me.id),
         editable =
-          owner ||
-          (o.by === me.id && me.rights.includes("edit") && o.status === "open");
+          o.by === me.id &&
+          (owner || permissions(me).includes("edit")) &&
+          o.status === "open";
       let out = {
         id: o.id,
         title: o.data.title,
@@ -80,7 +101,13 @@ export function view(t, uid) {
         created: o.created,
         received: o.received,
         editable,
-        canManage: owner || me.id === o.by,
+        canManage: me.id === o.by,
+        creator: o.by,
+        split: o.data.split || "equal",
+        participants: o.data.people,
+        cashBy: o.progress,
+        minutesBy: o.minutes || {},
+        logs: (o.logs || []).slice(-50),
         own,
       };
       if (own || owner) {
@@ -102,6 +129,7 @@ export function view(t, uid) {
                   }))
                 : o.calc[k];
       if (editable) out.data = o.data;
+      if (o.by === me.id) out.unassigned = o.unassigned;
       if (owner)
         Object.assign(out, {
           progressBy: o.progress,
@@ -118,7 +146,7 @@ export function view(t, uid) {
     rev: t.rev,
     owner,
     me: me.id,
-    rights: me.rights,
+    rights: permissions(me),
     visible: t.visible,
     members,
     orders,
@@ -288,7 +316,7 @@ export function payout(t, a) {
 export function mutate(t, uid, a, now = Date.now(), token = "") {
   let me = actor(t, uid),
     owner = t.owner === uid;
-  let can = (key) => owner || me.rights.includes(key);
+  let can = (key) => owner || permissions(me).includes(key);
   let next = (prefix) => prefix + ++t.seq;
   if (a.type === "previewPay" || a.type === "previewCollect") {
     check(owner);
@@ -298,12 +326,19 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
   check(typeof a.op === "string" && a.op.length > 0 && a.op.length <= 90);
   if (t.ops.includes(uid + "/" + a.op)) return { duplicate: true };
   check(a.rev === t.rev, "This ledger changed. Refresh and review it");
-  if (a.type === "save") {
+  if (a.type === "groupInvite") {
+    check(token);
+    t.invites = t.invites.filter((i) => i.until > now && i.issuer !== me.id);
+    t.invites.push({
+      token,
+      member: null,
+      issuer: me.id,
+      until: now + 86400000,
+    });
+  } else if (a.type === "save") {
     let o = a.id ? find(t.orders, a.id) : null;
     check(
-      o
-        ? can("edit") && o.status === "open" && (owner || o.by === me.id)
-        : can("create"),
+      o ? can("edit") && o.status === "open" && o.by === me.id : can("create"),
       "You cannot change this order",
     );
     let d = a.data;
@@ -336,12 +371,23 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       });
       d = { ...d, people, fixed };
     }
-    check(["equal", "lines", "hold", "manual", undefined].includes(d.split));
+    check(
+      [
+        "equal",
+        "lines",
+        "hold",
+        "manual",
+        "liveCash",
+        "liveTime",
+        undefined,
+      ].includes(d.split),
+    );
     check(d.people.every((id) => t.members.some((m) => m.id === id)));
     if (!owner)
       check(d.people.includes(me.id), "Include yourself in the order");
     let calc = quote(d),
       target = d.target ? quantity(d.target) : 0;
+    if (d.split === "liveCash") check(target > 0, "Set a cash target first");
     if (!o) {
       o = {
         id: next("o"),
@@ -353,29 +399,67 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       t.orders.push(o);
     }
     check(
-      Object.keys(o.progress).every((id) => d.people.includes(id)) &&
-        Object.values(o.progress).reduce((x, y) => x + y, 0) <= target,
+      [...Object.keys(o.progress), ...Object.keys(o.minutes || {})].every(
+        (id) => d.people.includes(id),
+      ) && Object.values(o.progress).reduce((x, y) => x + y, 0) <= target,
       "Contributions conflict with these changes",
     );
     Object.assign(o, { data: d, calc, target, currency: d.currency });
-  } else if (["done", "cancel", "addCash"].includes(a.type)) {
-    let o = find(t.orders, a.id);
+    recalculate(o);
+  } else if (["done", "cancel", "addCash", "logTime"].includes(a.type)) {
+    const o = find(t.orders, a.id);
     check(o.status === "open", "This order is closed");
-    if (a.type === "addCash") {
-      let id = owner ? a.member || me.id : me.id;
-      check(o.data.people.includes(id) && o.target);
-      let n = quantity(a.value);
-      check(
-        n + Object.values(o.progress).reduce((x, y) => x + y, 0) <= o.target,
-        "This exceeds the target",
-      );
-      o.progress[id] = (o.progress[id] || 0) + n;
+    if (a.type === "addCash" || a.type === "logTime") {
+      const id = me.id,
+        time = a.type === "logTime";
+      check(!a.member || a.member === id, "Only log your own work");
+      check(o.data.people.includes(id), "You are not on this order");
+      const values = time ? (o.minutes ??= {}) : o.progress;
+      if (time) check(/^\d+$/.test(String(a.value)), "Use whole minutes");
+      const n = a.replace && String(a.value) === "0" ? 0 : quantity(a.value);
+      const previous = values[id] || 0,
+        nextValue = a.replace ? n : previous + n;
+      check(Number.isSafeInteger(nextValue));
+      if (time) check(nextValue <= 525600, "Check the number of minutes");
+      else
+        check(
+          o.target &&
+            Object.values(values).reduce((x, y) => x + y, 0) -
+              previous +
+              nextValue <=
+              o.target,
+          "This exceeds the cash target",
+        );
+      values[id] = nextValue;
+      (o.logs ??= []).push({
+        member: id,
+        kind: time ? "minutes" : "cash",
+        before: previous,
+        total: nextValue,
+        at: now,
+      });
+      recalculate(o);
     } else {
-      check(can(a.type) && (owner || o.by === me.id), "Permission denied");
+      check(
+        can(a.type) && o.by === me.id,
+        "Only the order creator can manage it",
+      );
+      if (a.type === "done") {
+        if (o.data.split === "liveCash")
+          check(
+            Object.values(o.progress).reduce((x, y) => x + y, 0) === o.target,
+            "Log the full target before delivery",
+          );
+        if (o.data.split === "liveTime")
+          check(
+            Object.values(o.minutes || {}).some(Boolean),
+            "Log playing time before delivery",
+          );
+      }
       o.status = a.type === "done" ? "done" : "cancelled";
     }
   } else {
-    check(owner, "Only the owner can do this");
+    check(owner || a.type === "allocate", "Only the owner can do this");
     switch (a.type) {
       case "member":
         t.members.push({ id: next("m"), label: name(a.label), rights: [] });
@@ -385,6 +469,7 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
         check(m.uid !== uid);
         check(Array.isArray(a.rights) && Array.isArray(a.visible));
         m.rights = a.rights;
+        m.customRights = true;
         t.visible = a.visible;
         break;
       }
@@ -396,25 +481,33 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
         break;
       }
       case "approve": {
-        let req = find(t.requests, a.request),
-          m = find(t.members, req.member);
+        const req = find(t.requests, a.request);
         if (a.accept) {
-          check(!m.uid && !t.members.some((s) => s.uid === req.uid));
+          check(!t.members.some((m) => m.uid === req.uid));
+          let m;
+          if (req.member || a.linkTo) {
+            m = find(t.members, req.member || a.linkTo);
+            check(!m.uid, "Member already linked");
+          } else {
+            m = { id: next("m"), label: req.label, rights: [] };
+            t.members.push(m);
+          }
           m.uid = req.uid;
-        }
-        t.requests = t.requests.filter((x) => x.id !== req.id);
-        if (a.accept) {
-          t.invites = t.invites.filter((x) => x.member !== m.id);
+          m.profile = req.label;
+          t.invites = t.invites.filter((i) => i.member !== m.id);
           t.requests = t.requests.filter(
             (x) => x.member !== m.id && x.uid !== req.uid,
           );
-        }
+        } else t.requests = t.requests.filter((x) => x.id !== req.id);
         break;
       }
       case "allocate": {
         const o = find(t.orders, a.id);
         check(
-          o.status === "received" && o.unassigned > 0,
+          o.status === "received" &&
+            o.unassigned > 0 &&
+            o.by === me.id &&
+            can("edit"),
           "No remaining balance",
         );
         const entries = Object.entries(a.shares);
@@ -470,12 +563,16 @@ export function join(t, uid, token, label, now = Date.now()) {
     i && !t.members.some((m) => m.uid === uid),
     "This invitation is invalid or expired",
   );
+  check(
+    !t.requests.some((r) => r.uid === uid),
+    "Your request is already pending",
+  );
   t.requests.push({
     id: "j" + ++t.seq,
     member: i.member,
     uid,
     label: name(label),
   });
-  t.invites = t.invites.filter((x) => x !== i);
+  if (i.member) t.invites = t.invites.filter((x) => x !== i);
   t.rev++;
 }

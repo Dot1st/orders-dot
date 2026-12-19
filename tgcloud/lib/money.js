@@ -155,7 +155,9 @@ export function quote(o) {
   let result = charges(gross, c, o.fees);
   let shares = Object.fromEntries(people.map((id) => [id, 0])),
     remaining = result.net;
-  if (o.split === "lines") {
+  if (["liveCash", "liveTime"].includes(o.split)) {
+    /* Waiting for participant reports. */
+  } else if (o.split === "lines") {
     check(lines.length > 0, "Add an item");
     allocate(result.net, weights).forEach((value, i) => {
       let ids = lines[i].people;

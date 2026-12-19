@@ -1,6 +1,19 @@
 import { fresh, view, mutate, join, actor } from "./book.js";
 import { check, quote } from "./money.js";
-export async function service(store, uid, a) {
+export function displayName(user) {
+  if (!user) return "";
+  const name = [user.first_name, user.last_name]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  const handle = user.username ? "@" + user.username : "";
+  return (
+    [name, handle].filter(Boolean).join(" · ") || "Telegram " + user.id
+  ).slice(0, 80);
+}
+export async function service(store, uid, a, user) {
+  if (user) check(uid === user.id);
+  const profile = displayName(user);
   check(
     Number.isSafeInteger(uid) &&
       uid > 0 &&
@@ -21,7 +34,7 @@ export async function service(store, uid, a) {
     copy.rev = 0;
     copy.title = copy.title.slice(0, 65) + " · Restored";
     await store.write("team/" + id, 0, copy);
-    return service(store, uid, { type: "get", team: id });
+    return service(store, uid, { type: "get", team: id }, user);
   }
   if (a.type === "createTeam") {
     id = (await store.random()).slice(0, 24);
@@ -33,12 +46,14 @@ export async function service(store, uid, a) {
     t = record.value;
   if (!t && (id === personal || a.type === "createTeam")) {
     t = fresh(id, uid, id === personal ? "Personal" : a.title);
+    if (profile) t.members[0].profile = profile;
     await store.write(path, 0, t);
     record.version = 1;
   }
   if (!t && a.type === "get" && !a.team && id !== personal)
-    return service(store, uid, { type: "get", team: personal });
+    return service(store, uid, { type: "get", team: personal }, user);
   check(t, "Team not found");
+  if (id === personal && t.title === "دفتر شخصی") t.title = "Personal";
   async function remember() {
     let list = [id, ...teams.filter((k) => k !== id)];
     if (JSON.stringify(list) !== JSON.stringify(teams))
@@ -46,24 +61,40 @@ export async function service(store, uid, a) {
     teams = list;
   }
   if (a.type === "join") {
-    join(t, uid, String(a.code).split("_")[1], a.label);
+    join(t, uid, String(a.code).split("_")[1], profile || "Telegram " + uid);
     await store.write(path, record.version, t);
     await remember();
     return { pending: true };
   }
   if (a.type === "get" || a.type === "createTeam") {
+    const current = t.members.find((m) => m.uid === uid);
+    if (current && profile && current.profile !== profile) {
+      current.profile = profile;
+      await store.write(path, record.version, t);
+    }
     let list = [];
     for (let k of teams) {
       let team = k === id ? t : (await store.read("team/" + k)).value;
       if (team?.members.some((m) => m.uid === uid))
-        list.push({ id: k, title: team.title });
+        list.push({
+          id: k,
+          title:
+            k === personal && team.title === "دفتر شخصی"
+              ? "Personal"
+              : team.title,
+        });
     }
     if (!t.members.some((m) => m.uid === uid)) {
       if (a.team) throw new Error("Membership pending");
-      return service(store, uid, {
-        type: "get",
-        team: list[0]?.id || personal,
-      });
+      return service(
+        store,
+        uid,
+        {
+          type: "get",
+          team: list[0]?.id || personal,
+        },
+        user,
+      );
     }
     if (!list.some((k) => k.id === id)) list.push({ id, title: t.title });
     await remember();
@@ -98,7 +129,9 @@ export async function service(store, uid, a) {
     });
     return { saved: true };
   }
-  let token = a.type === "invite" ? (await store.random()).slice(0, 32) : "";
+  let token = ["invite", "groupInvite"].includes(a.type)
+    ? (await store.random()).slice(0, 32)
+    : "";
   let result = mutate(t, uid, a, Date.now(), token);
   if (a.type.startsWith("preview")) return result;
   if (!result.duplicate) await store.write(path, record.version, t);

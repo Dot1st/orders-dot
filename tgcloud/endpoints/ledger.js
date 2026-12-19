@@ -5,7 +5,12 @@ import { rates } from "../lib/rates.js";
 export default async function (input, ctx) {
   try {
     if (input.type === "rate") return await rates(input.from, input.to);
-    let result = await service(await storage(), ctx.initData.user.id, input);
+    let result = await service(
+      await storage(),
+      ctx.initData.user.id,
+      input,
+      ctx.initData.user,
+    );
     if (input.type === "get") result.bot = (await api.getMe()).username;
     return result;
   } catch (e) {

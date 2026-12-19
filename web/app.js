@@ -210,7 +210,8 @@ const checked = (key) =>
     (el) => el.value,
   );
 const members = () => Object.fromEntries(t.members.map((m) => [m.id, m.label]));
-const who = (id) => esc(members()[id]) + " <small>" + esc(id) + "</small>";
+const who = (id) => esc(members()[id] || "Former member");
+const countText = (n) => Number(n || 0).toLocaleString("en-US");
 const actions = (...a) => '<div class="actions">' + a.join("") + "</div>";
 const can = (k) => t.owner || t.rights.includes(k);
 const summary = (shares, c) =>
@@ -326,6 +327,22 @@ function order(o) {
     '<span class="pill">' + statuses[o.status] + "</span>",
   );
   let body = o.net != null ? spread("Order net", money(o.net, o.original)) : "";
+  body =
+    "<p>Created by " +
+    who(o.creator) +
+    " · " +
+    {
+      liveTime: "By logged minutes",
+      liveCash: "By logged cash",
+      equal: "Equal / fixed",
+      manual: "Manual split",
+      lines: "By item",
+      hold: "Partial split",
+    }[o.split] +
+    "</p>" +
+    body;
+  if (o.status === "open" && o.split?.startsWith("live"))
+    body += "<p>Provisional shares update with each entry until delivery.</p>";
   if (o.target)
     body +=
       '<progress style="width:100%" value="' +
@@ -372,17 +389,51 @@ function order(o) {
         spread(esc(f.label || "Fee"), money(f.cost, o.original)),
       ) +
       "</details>";
+  if (o.participants) {
+    body +=
+      '<details class="crew"><summary>Team contributions</summary>' +
+      list(o.participants, (m) =>
+        spread(
+          who(m),
+          "<bdi>" +
+            (o.target ? countText(o.cashBy[m]) + " cash · " : "") +
+            countText(o.minutesBy[m]) +
+            " min</bdi>",
+        ),
+      ) +
+      (o.logs.length
+        ? "<hr><small>Recent updates</small>" +
+          list(
+            o.logs.slice().reverse(),
+            (r) =>
+              "<p>" +
+              who(r.member) +
+              " · " +
+              countText(r.before) +
+              " → " +
+              countText(r.total) +
+              " " +
+              r.kind +
+              "<br><small>" +
+              esc(new Date(r.at).toLocaleString("en-GB")) +
+              "</small></p>",
+          )
+        : "") +
+      "</details>";
+  }
   let buttons = [];
   if (o.status === "open") {
     if (o.editable) buttons.push(btn("edit:" + o.id, "Edit"));
-    if (o.target && (t.owner || o.own))
-      buttons.push(btn("cash:" + o.id, "Log contribution"));
+    if (o.own) {
+      if (o.target) buttons.push(btn("cash:" + o.id, "Log my cash"));
+      buttons.push(btn("minutes:" + o.id, "Log my time"));
+    }
     if (o.canManage && can("done"))
       buttons.push(btn("done:" + o.id, "Mark delivered"));
     if (o.canManage && can("cancel"))
       buttons.push(btn("cancel:" + o.id, "Cancel", "danger"));
   }
-  if (o.unassigned && t.owner)
+  if (o.unassigned && o.canManage && can("edit"))
     buttons.push(btn("allocate:" + o.id, "Allocate balance"));
   if (o.status === "done" && t.owner)
     buttons.push(btn("collect:" + o.id, "Confirm receipt"));
@@ -426,6 +477,9 @@ let fastCache;
 function home() {
   const waiting = t.orders.filter((o) => o.status === "done").length;
   return (
+    (t.owner && t.requests.length
+      ? btn("team", t.requests.length + " pending join requests", "primary")
+      : "") +
     '<div class="sectionHead"><h1>Split an order</h1>' +
     btn("sample", "Try example", "linkBtn") +
     "</div>" +
@@ -600,13 +654,22 @@ function setFast(s = {}) {
 function record() {
   const s = fastState(),
     q = splitRun(s);
+  if (!t.owner && q.shares.length > t.members.length)
+    return modal(
+      "Invite more teammates before saving this order.",
+      () => {
+        dialog.close();
+        go("team");
+      },
+      "Open team",
+    );
   const fields = q.shares
     .map((amount, i) => {
-      let choices = Object.fromEntries(
-        t.members.map((m) => [m.id, m.label + " · " + m.id]),
-      );
+      let choices = Object.fromEntries(t.members.map((m) => [m.id, m.label]));
       if (t.owner) choices.add = "+ New player";
-      const selected = t.members[i]?.id || "add";
+      const selected =
+        [t.me, ...t.members.filter((m) => m.id !== t.me).map((m) => m.id)][i] ||
+        "add";
       return (
         '<div class="assign">' +
         sel(
@@ -635,6 +698,11 @@ function record() {
         "Order name",
         flat ? "Team order" : "Rob Run · Dirty Cash",
       ) +
+      sel("saveSplit", "How to split", {
+        current: "Keep the calculated shares",
+        ...(flat ? {} : { liveCash: "Use cash logged by players" }),
+        liveTime: "Use minutes logged by players",
+      }) +
       fields +
       "<p>Save as open. Confirm delivery and receipt in Orders before paying out.</p>",
     async () => {
@@ -649,6 +717,12 @@ function record() {
         distribution: s.method,
         contributions: s.values,
       };
+      if (val("saveSplit") !== "current") {
+        data.split = val("saveSplit");
+        delete data.fixed;
+        delete data.contributions;
+        delete data.distribution;
+      }
       if (!t.owner) {
         const ids = aliases.map((x) => x.id);
         if (data.fixed)
@@ -830,6 +904,8 @@ function editor(d = {}) {
           "Split method",
           {
             equal: "Equal after fixed shares",
+            liveTime: "By logged minutes",
+            liveCash: "By logged cash",
             manual: "Manual shares",
             hold: "Leave remainder open",
             lines: "Split per item",
@@ -886,13 +962,13 @@ function readOrder() {
 }
 function accounts() {
   return (
-    title("Balances") +
+    spread(title("Balances"), btn("team", "Team & invites", "linkBtn")) +
     (list(balances(), (r) =>
       card(
         spread(who(r.id), money(r.n, r.c)) +
           "<p>" +
           r.rows.length +
-          " open items</p>" +
+          (r.rows.length === 1 ? " open item</p>" : " open items</p>") +
           list(r.rows, (o) => spread(esc(o.title), money(o.left[r.id], r.c))) +
           (t.owner ? btn("pay:" + r.id + ":" + r.c, "Payouts", "primary") : ""),
       ),
@@ -977,7 +1053,15 @@ function payment(r) {
 }
 function team() {
   return (
-    title("Team settings") +
+    title("Team") +
+    card(
+      spread(
+        "<b>" + esc(t.title) + "</b>",
+        "<small>" + t.members.length + " members</small>",
+      ) +
+        btn("invite", "Invite friends", "primary") +
+        "<p>Share one link with your team. The owner approves each request.</p>",
+    ) +
     card(
       row(input("newTeam", "Workspace name"), btn("createTeam", "Create team")),
     ) +
@@ -991,8 +1075,17 @@ function team() {
               esc(r.label) +
               " <bdi>" +
               r.uid +
-              "</bdi> To " +
-              who(r.member) +
+              "</bdi>" +
+              (r.member
+                ? " → " + who(r.member)
+                : sel("bind" + r.id, "Link to", {
+                    new: "New member",
+                    ...Object.fromEntries(
+                      t.members
+                        .filter((m) => !m.linked)
+                        .map((m) => [m.id, m.label]),
+                    ),
+                  })) +
               actions(
                 btn("accept:" + r.id, "Approve"),
                 btn("deny:" + r.id, "Decline", "danger"),
@@ -1004,12 +1097,17 @@ function team() {
       card(
         spread(
           who(m.id),
-          "<small>" + (m.linked ? "Linked" : "Local") + "</small>",
+          "<small>" +
+            (m.isOwner ? "Owner" : m.linked ? "Member" : "Local") +
+            "</small>",
         ) +
+          (m.telegramId
+            ? "<small>Telegram ID · " + m.telegramId + "</small>"
+            : "") +
           (t.owner && m.id !== t.me
             ? actions(
                 btn("rights:" + m.id, "Permissions"),
-                !m.linked ? btn("invite:" + m.id, "Invite") : "",
+                !m.linked ? btn("invite:" + m.id, "Link Telegram") : "",
               )
             : ""),
       ),
@@ -1092,6 +1190,9 @@ function go(next, id, c) {
     }
   }
   if (next === "home") setFast(fastCache?.team === t.id ? fastCache : {});
+  if (next === "orders" || next === "balances" || next === "inspect")
+    root.insertAdjacentHTML("beforeend", btn("refresh", "Refresh", "linkBtn"));
+  if (next === "new") updateMethod();
   if (next === "pay") updateRate();
   $("nav").innerHTML = list(Object.entries(tabs), ([key, [label, path]]) =>
     btn(key, icon(path) + label, next === key ? "active" : ""),
@@ -1198,6 +1299,14 @@ async function click(el) {
       n.classList.toggle("active", n === el);
     return;
   }
+  if (["team", "orders", "balances"].includes(k) && !demo) {
+    $("teams").disabled = true;
+    try {
+      await load(t.id);
+    } finally {
+      $("teams").disabled = false;
+    }
+  }
   if (Object.hasOwn(tabs, k) || ["new", "pay", "collect"].includes(k))
     return go(k, id, c);
   if (k === "edit") {
@@ -1219,7 +1328,7 @@ async function click(el) {
   }
   if (k === "refresh") {
     await load(t.id);
-    return go("team");
+    return go(page, active);
   }
   if (k === "example") {
     go("calc");
@@ -1336,7 +1445,9 @@ async function click(el) {
       title(esc(data.title)) +
         hero("Net to split", money(q.net, data.currency)) +
         feeSummary(q.fees, data.currency) +
-        summary(q.shares, data.currency) +
+        (data.split.startsWith("live")
+          ? "<p>Shares are based on each person's entries and finalized at delivery.</p>"
+          : summary(q.shares, data.currency)) +
         (q.remaining
           ? spread("Remaining", money(q.remaining, data.currency))
           : ""),
@@ -1359,40 +1470,57 @@ async function click(el) {
     return modal(
       title("Allocate balance") +
         money(o.unassigned, o.currency) +
-        list(Object.keys(o.shares), (m) =>
-          input("alloc" + m, who(m), "", true),
-        ),
+        list(o.participants, (m) => input("alloc" + m, who(m), "", true)),
       () =>
         save({
           type: "allocate",
           id,
           shares: Object.fromEntries(
-            Object.keys(o.shares)
+            o.participants
               .map((m) => [m, val("alloc" + m)])
               .filter((e) => e[1]),
           ),
         }),
     );
   }
-  if (k === "cash") {
-    let o = t.orders.find((o) => o.id === id);
+  if (k === "cash" || k === "minutes") {
+    const o = t.orders.find((x) => x.id === id),
+      time = k === "minutes";
+    const total = (time ? o.minutesBy : o.cashBy)[t.me] || 0;
     return modal(
-      (t.owner
-        ? sel(
-            "member",
-            "Member",
-            Object.fromEntries(
-              Object.keys(o.shares).map((i) => [i, members()[i]]),
-            ),
-          )
-        : "") + input("cash", "Quantity", "", false, "300K"),
-      () =>
-        save({
-          type: "addCash",
-          id,
-          value: val("cash"),
-          member: val("member"),
-        }),
+      title(time ? "Log my time" : "Log my cash") +
+        "<p>" +
+        who(t.me) +
+        " · " +
+        countText(total) +
+        (time ? " min" : " cash") +
+        " logged</p>" +
+        sel("entryMode", "Update", {
+          add: "Add to my total",
+          replace: "Correct my total",
+        }) +
+        input(
+          "cash",
+          time ? "Minutes" : "Cash amount",
+          "",
+          time,
+          time ? "45" : "300K",
+        ) +
+        "<p>Everyone on this order can see your entry.</p>",
+      async () => {
+        if (time)
+          check(/^\d+$/.test(latin(val("cash"))), "Enter whole minutes");
+        await save(
+          {
+            type: time ? "logTime" : "addCash",
+            id,
+            value: time ? latin(val("cash")) : val("cash"),
+            replace: val("entryMode") === "replace",
+          },
+          "orders",
+        );
+      },
+      "Save entry",
     );
   }
   if (k === "previewCollect") {
@@ -1490,17 +1618,56 @@ async function click(el) {
       return modal(
         "Invites are unavailable in demo mode. The owner approves each link request in Telegram.",
       );
-    let r = await save({ type: "invite", member: id });
+    let r = await save({ type: id ? "invite" : "groupInvite", member: id });
+    const url =
+      "https://t.me/" + (t.bot || "orderdotbot") + "?start=join_" + r.invite;
     return modal(
-      '<p>This single-use invite expires in 24 hours. Verify the member before approval.</p><input dir="ltr" readonly value="https://t.me/' +
-        esc(t.bot || "orderdotbot") +
-        "?start=join_" +
-        esc(r.invite) +
-        '">',
+      title(id ? "Link " + who(id) : "Invite friends") +
+        "<p>" +
+        (id
+          ? "Single use. This links an existing balance."
+          : "Anyone with this link can request access. Creating another link replaces yours.") +
+        ' Expires in 24 hours.</p><input id="inviteUrl" dir="ltr" readonly value="' +
+        esc(url) +
+        '">' +
+        actions(
+          btn("copyInvite", "Copy link"),
+          btn("shareInvite", "Share in Telegram"),
+        ),
     );
   }
-  if (k === "accept" || k === "deny")
-    return save({ type: "approve", request: id, accept: k === "accept" });
+  if (k === "copyInvite") {
+    const input = $("inviteUrl");
+    input.select();
+    try {
+      await navigator.clipboard.writeText(input.value);
+      el.textContent = "Copied";
+    } catch {
+      input.focus();
+      input.select();
+      $("issue").textContent = "Copy the selected link.";
+    }
+    return;
+  }
+  if (k === "shareInvite")
+    return window.Telegram.WebApp.openTelegramLink(
+      "https://t.me/share/url?url=" + encodeURIComponent(val("inviteUrl")),
+    );
+  if (k === "accept" || k === "deny") {
+    const link = val("bind" + id);
+    return save({
+      type: "approve",
+      request: id,
+      accept: k === "accept",
+      linkTo: link === "new" ? null : link,
+    });
+  }
+}
+function updateMethod() {
+  const live = val("split").startsWith("live");
+  for (const field of root.querySelectorAll("input[id^=fixed]"))
+    field.closest("label").hidden = live;
+  if (val("split") === "liveCash") $("targetBox").open = true;
 }
 function error(e) {
   let s = e.message || "Connection failed. Try again";
@@ -1553,6 +1720,7 @@ function updateRate() {
   $("src").closest("details").hidden = hide;
 }
 root.addEventListener("input", (e) => {
+  if (e.target.id === "split") updateMethod();
   if (page === "home") {
     if (e.target.id === "players") resetWeights();
     drawFast();

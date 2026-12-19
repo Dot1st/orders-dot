@@ -12,6 +12,12 @@ The English interface uses Tailwind CSS, daisyUI, Lucide icons and a self-hosted
 
 Send `7m 4.46 6` in the private bot chat for seven million at $4.46 each, split six ways. Append `5%` or a fixed fee. In Home, enter the same three numbers or select Total price. Time uses whole minutes and Cash accepts 300K or 2M. Save only when you want to track the order. The first players get any spare cents in an equal split.
 
+## Shared orders
+
+Open Team → Invite friends to share a 24-hour group link. The owner approves each request and may map it to an existing alias. Use Link Telegram for a single-use invitation tied to a specific local member. A verified Telegram identity determines who is acting. A new group link replaces the current issuer's previous one.
+
+By default, linked members can create orders. Only the creator can change the split or close an open order, subject to team permissions. Participants log their own cash and minutes in Orders. Everyone included on the order can review the contribution totals and recent updates. Equal and manual splits stay fixed. For live splits, the creator selects logged cash or minutes before saving. Cash must reach the target before delivery. Only the owner confirms receipt and records payouts.
+
 ## Local demo
 
 Use Node.js 24 and npm. No Telegram credentials are needed.

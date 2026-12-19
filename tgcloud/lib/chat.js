@@ -44,7 +44,7 @@ export function calculate(text) {
 export async function chat(api, store, user, text, op, botId) {
   let uid = user.id,
     cmd = text.split(" ")[0],
-    call = (a) => service(store, uid, a);
+    call = (a) => service(store, uid, a,user);
   let home = "https://app" + botId + ".tgcloud.ai/";
   let kb = [
     [{ text: "Split an order", web_app: { url: home } }],
@@ -75,7 +75,7 @@ export async function chat(api, store, user, text, op, botId) {
         code: text.slice(12),
         label: user.first_name || "Member",
       });
-      return await send("Your membership request is awaiting owner approval.");
+      return await send("Request sent. After approval, open Split an order and choose the team at the top.");
     }
     if (
       ![

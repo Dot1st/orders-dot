@@ -40,6 +40,7 @@ export default async function ({ uid, confirm } = {}) {
         if (member) {
           member.label = "Removed member";
           delete member.uid;
+          delete member.profile;
           member.rights = [];
           t.invites = t.invites.filter((i) => i.member !== member.id);
         }
