@@ -43,7 +43,7 @@ export function splitRun({
           (method === "time" ? "minutes" : "cash") +
           " for each player, including zeros",
       );
-      if (/^0+(\.0+)?[km]?$/i.test(s)) return 0;
+      if (/^0+([.,]0+)?[km]?$/i.test(s)) return 0;
       if (method === "time") {
         check(/^\d+$/.test(s), "Use whole minutes");
         return quantity(s);

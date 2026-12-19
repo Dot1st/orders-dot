@@ -39,3 +39,24 @@ test("time and cash split by contribution", () => {
   assert.equal(t.orders[0].calc.shares.m1, 892);
   assert.equal(t.orders[0].status, "open");
 });
+import { amount, convert } from "../tgcloud/lib/money.js";
+test("iPhone decimal comma in quotes, fees, conversion and chat", () => {
+  const run = splitRun({ qty: "6", price: "4,46", count: 3 });
+  assert.equal(run.net, 2676);
+  assert.deepEqual(run.shares, [892, 892, 892]);
+  assert.equal(splitMessage("6m 4,46 3"), splitMessage("6m 4.46 3"));
+  assert.equal(
+    splitMessage("6,5m 4,46 3 2,5%"),
+    splitMessage("6.5m 4.46 3 2.5%"),
+  );
+  assert.equal(amount("۴،۴۶", "USD"), 446);
+  assert.equal(amount("۴٫۴۶", "USD"), 446);
+  assert.equal(amount(",63", "EUR"), 63);
+  assert.equal(convert(10000, "USD", "EUR", "0,9038"), 9038);
+});
+test("grouped amounts and invalid punctuation", () => {
+  assert.equal(amount("1,200,000", "IRT"), 1200000);
+  assert.equal(amount("1,234.56", "EUR"), 123456);
+  assert.equal(amount("1.234,56", "EUR"), 123456);
+  assert.throws(() => amount("4,4,6", "USD"));
+});

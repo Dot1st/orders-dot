@@ -11,14 +11,20 @@ export function latin(s) {
     .trim()
     .replace(/[۰-۹٠-٩]/g, (x) => String(x.charCodeAt(0) % 16))
     .replace(/٫/g, ".")
+    .replace(/،/g, ",")
     .replace(/٬/g, ",");
 }
 export function decimal(s) {
   let v = latin(s);
-  if (v.includes(",")) {
-    check(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v), "Use a decimal point");
+  // A decimal keyboard may emit a comma. Keep grouped amounts intact.
+  if (/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(v)) {
     v = v.replace(/,/g, "");
+  } else if (/^\d{1,3}(\.\d{3})+,\d+$/.test(v)) {
+    v = v.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d*,\d+$/.test(v)) {
+    v = v.replace(",", ".");
   }
+  if (v.startsWith(".")) v = "0" + v;
   check(/^\d{1,16}(\.\d{1,12})?$/.test(v), "Enter a valid amount or quantity");
   let [a, b = ""] = v.split(".");
   return [BigInt(a + b), 10n ** BigInt(b.length)];

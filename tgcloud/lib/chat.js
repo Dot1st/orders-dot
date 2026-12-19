@@ -44,7 +44,7 @@ export function calculate(text) {
 export async function chat(api, store, user, text, op, botId) {
   let uid = user.id,
     cmd = text.split(" ")[0],
-    call = (a) => service(store, uid, a,user);
+    call = (a) => service(store, uid, a, user);
   let home = "https://app" + botId + ".tgcloud.ai/";
   let kb = [
     [{ text: "Split an order", web_app: { url: home } }],
@@ -62,7 +62,10 @@ export async function chat(api, store, user, text, op, botId) {
     });
   try {
     if (cmd === "/help") return await send(guide);
-    if (cmd === "/run" || /^\d+(?:\.\d+)?(?:m|mil|k)?\s+\d/i.test(latin(text)))
+    if (
+      cmd === "/run" ||
+      /^\d+(?:[.,]\d+)?(?:m|mil|k)?\s+\d/i.test(latin(text))
+    )
       return await send(splitMessage(text));
     if (cmd === "/calc" || cmd === "/fx") return await send(calculate(text));
     if (cmd === "/privacy")
@@ -75,7 +78,9 @@ export async function chat(api, store, user, text, op, botId) {
         code: text.slice(12),
         label: user.first_name || "Member",
       });
-      return await send("Request sent. After approval, open Split an order and choose the team at the top.");
+      return await send(
+        "Request sent. After approval, open Split an order and choose the team at the top.",
+      );
     }
     if (
       ![
@@ -111,7 +116,7 @@ export async function chat(api, store, user, text, op, botId) {
       check(v && c, "Example /new 21 USD m1,m2=6,m3");
       let people = [],
         fixed = {};
-      for (const token of v.split(",")) {
+      for (const token of v.split(/,(?=m\d+)/)) {
         let [member, value, ...tail] = token.split("=");
         check(
           !tail.length && t.members.some((m) => m.id === member),
@@ -202,6 +207,7 @@ export async function chat(api, store, user, text, op, botId) {
       );
     }
     if (cmd === "/pay" || cmd === "/confirm") {
+      v = v?.replace(",", ".");
       check(
         t.owner &&
           /^m\d+$/.test(id) &&
