@@ -38,7 +38,7 @@ export default async function ({ uid, confirm } = {}) {
       } else {
         let member = t.members.find((m) => m.uid === uid);
         if (member) {
-          member.label = "عضو حذف‌شده";
+          member.label = "Removed member";
           delete member.uid;
           member.rights = [];
           t.invites = t.invites.filter((i) => i.member !== member.id);

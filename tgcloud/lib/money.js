@@ -1,9 +1,9 @@
-export function check(ok, msg = "ورودی نامعتبر است") {
-  if (!ok) throw new Error(msg);
+export function check(ok, msg = "Invalid input") {
+  if (!ok) throw Object.assign(new Error(msg), { publicMessage: msg });
 }
 export const units = ["USD", "EUR", "IRT", "IRR"];
 export function scale(c) {
-  check(units.includes(c), "واحد ارز نامعتبر است");
+  check(units.includes(c), "Invalid currency");
   return c === "USD" || c === "EUR" ? 100n : 1n;
 }
 export function latin(s) {
@@ -16,27 +16,24 @@ export function latin(s) {
 export function decimal(s) {
   let v = latin(s);
   if (v.includes(",")) {
-    check(
-      /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v),
-      "برای اعشار از نقطه استفاده کن",
-    );
+    check(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v), "Use a decimal point");
     v = v.replace(/,/g, "");
   }
-  check(/^\d{1,16}(\.\d{1,12})?$/.test(v), "مبلغ یا تعداد نامعتبر است");
+  check(/^\d{1,16}(\.\d{1,12})?$/.test(v), "Enter a valid amount or quantity");
   let [a, b = ""] = v.split(".");
   return [BigInt(a + b), 10n ** BigInt(b.length)];
 }
 function safe(n) {
-  check(n >= 0n && n <= 9007199254740991n, "مبلغ خارج از محدوده است");
+  check(n >= 0n && n <= 9007199254740991n, "Amount out of range");
   return Number(n);
 }
 function round(a, b) {
-  check(b > 0n, "نرخ باید مثبت باشد");
+  check(b > 0n, "Enter a positive rate");
   return safe((a * 2n + b) / (b * 2n));
 }
 export function amount(v, c) {
   let [a, b] = decimal(v);
-  check((a * scale(c)) % b === 0n, "تعداد ارقام اعشار مبلغ را اصلاح کن");
+  check((a * scale(c)) % b === 0n, "Check the number of decimal places");
   return safe((a * scale(c)) / b);
 }
 export function fmt(n, c) {
@@ -53,7 +50,7 @@ export function quantity(s) {
     u = v.match(/(mil|m|k)$/)?.[1] || "",
     [a, b] = decimal(u ? v.slice(0, -u.length) : v);
   a *= u === "k" ? 1000n : u ? 1000000n : 1n;
-  check(a > 0n && a % b === 0n, "تعداد باید عدد صحیح مثبت باشد");
+  check(a > 0n && a % b === 0n, "Enter a positive whole quantity");
   return safe(a / b);
 }
 export function convert(n, from, to, rate) {
@@ -65,7 +62,7 @@ export function convert(n, from, to, rate) {
         : from === "IRT" && to === "IRR"
           ? [10n, 1n]
           : decimal(rate);
-  check(a > 0n, "نرخ باید مثبت باشد");
+  check(a > 0n, "Enter a positive rate");
   return round(BigInt(n) * a * scale(to), b * scale(from));
 }
 export function allocate(n, weights) {
@@ -76,7 +73,7 @@ export function allocate(n, weights) {
       weights.every((x) => Number.isSafeInteger(x) && x >= 0),
   );
   let sum = weights.reduce((a, b) => a + BigInt(b), 0n);
-  check(sum > 0n, "مجموع سهم‌ها صفر است");
+  check(sum > 0n, "Shares cannot total zero");
   let rem = weights.map((w, i) => ({ i, r: (BigInt(n) * BigInt(w)) % sum }));
   let out = weights.map((w) => safe((BigInt(n) * BigInt(w)) / sum));
   rem
@@ -98,7 +95,7 @@ export function charges(base, c, list = [], allowExtra = false) {
     let cost;
     if (f.percent) {
       let [p, q] = decimal(f.value);
-      check(p <= 100n * q, "درصد بیشتر از صد است");
+      check(p <= 100n * q, "Percentage cannot exceed 100");
       cost = round(BigInt(net) * p, q * 100n);
     } else
       cost = convert(
@@ -109,7 +106,7 @@ export function charges(base, c, list = [], allowExtra = false) {
       );
     if (mode === "deduct") net -= cost;
     if (mode === "sender") extra += cost;
-    check(net >= 0, "کارمزد از مبلغ بیشتر است");
+    check(net >= 0, "Fees exceed the total");
     return { ...f, mode, cost };
   });
   check(Number.isSafeInteger(net + extra));
@@ -124,7 +121,7 @@ export function quote(o) {
       people.length &&
       people.length <= 100 &&
       new Set(people).size === people.length,
-    "اعضا را انتخاب کن",
+    "Select members",
   );
   let lines = o.lines || [];
   check(Array.isArray(lines) && lines.length <= 50);
@@ -134,7 +131,7 @@ export function quote(o) {
     if (percentages) {
       check(
         l.basis === "percent" && fixedPrice > 0,
-        "همهٔ ردیف‌ها باید درصدی باشند",
+        "Use percentages for all items",
       );
       return amount(l.price, "USD");
     }
@@ -145,7 +142,7 @@ export function quote(o) {
   });
   const sum = (arr) => arr.reduce((a, b) => a + b, 0);
   if (percentages) {
-    check(sum(weights) === 10000, "مجموع درصدها باید ۱۰۰ باشد");
+    check(sum(weights) === 10000, "Percentages must total 100");
     weights = allocate(fixedPrice, weights);
   }
   let gross = lines.length ? sum(weights) : fixedPrice;
@@ -153,20 +150,20 @@ export function quote(o) {
     gross > 0 &&
       Number.isSafeInteger(gross) &&
       (!fixedPrice || gross === fixedPrice),
-    "مجموع ردیف‌ها با مبلغ سفارش یکسان نیست",
+    "Items must match the order total",
   );
   let result = charges(gross, c, o.fees);
   let shares = Object.fromEntries(people.map((id) => [id, 0])),
     remaining = result.net;
   if (o.split === "lines") {
-    check(lines.length > 0, "ردیف اضافه کن");
+    check(lines.length > 0, "Add an item");
     allocate(result.net, weights).forEach((value, i) => {
       let ids = lines[i].people;
       check(
         ids?.length &&
           new Set(ids).size === ids.length &&
           ids.every((id) => people.includes(id)),
-        "اعضای هر ردیف را انتخاب کن",
+        "Choose members for each item",
       );
       allocate(
         value,
@@ -184,10 +181,10 @@ export function quote(o) {
         remaining -= shares[id];
       }
     }
-    check(remaining >= 0, "سهم دستی از خالص بیشتر است");
-    if (o.split === "manual") check(!remaining, "کل خالص را تقسیم کن");
+    check(remaining >= 0, "Fixed shares exceed net income");
+    if (o.split === "manual") check(!remaining, "Allocate the full amount");
     else if (o.split !== "hold" && remaining) {
-      check(rest.length, "برای مانده یک عضو انتخاب کن");
+      check(rest.length, "Choose someone for the remainder");
       allocate(
         remaining,
         rest.map(() => 1),
@@ -202,12 +199,12 @@ export function receipt(base, from, to, r, prior = false) {
     net = amount(r.net, to);
   check(
     source > 0 && net > 0 && (prior || base <= source),
-    "مبلغ برداشت با طلب‌ها سازگار نیست",
+    "Withdrawal does not match the balance",
   );
   if (r.before)
     check(
       amount(r.before, to) - amount(r.fee || "0", to) === net,
-      "واریزی با کارمزد رسید نمی‌خواند",
+      "Net amount does not match the fee",
     );
   return round(BigInt(base) * BigInt(net), BigInt(source));
 }

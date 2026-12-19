@@ -1,3 +1,51 @@
+import {
+  House,
+  Wallet,
+  Calculator,
+  Users,
+  ClipboardList,
+  ArrowUpRight,
+  Plus,
+  ChevronRight,
+  ArrowLeft,
+  Coins,
+  Receipt,
+  UserPlus,
+  MoveRight,
+  Layers,
+  Check,
+  ArrowLeftRight,
+  X,
+  Pencil,
+  FileText,
+} from "lucide";
+const icon = (node) =>
+  '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">' +
+  node
+    .map(
+      ([tag, props]) =>
+        "<" +
+        tag +
+        " " +
+        Object.entries(props)
+          .map(([k, v]) => k + '="' + v + '"')
+          .join(" ") +
+        "/>",
+    )
+    .join("") +
+  "</svg>";
+const marks = {
+  new: Plus,
+  quick: Calculator,
+  member: UserPlus,
+  rob: Plus,
+  line: Plus,
+  fee: Plus,
+  payfee: Plus,
+  online: ArrowLeftRight,
+  done: Check,
+  edit: Pencil,
+};
 import { service } from "../tgcloud/lib/service.js";
 import {
   amount,
@@ -27,7 +75,7 @@ const sandbox = {
     const k = "od.demo." + key;
     check(
       (JSON.parse(localStorage.getItem(k))?.version || 0) === version,
-      "حساب تغییر کرد",
+      "Ledger changed",
     );
     localStorage.setItem(k, JSON.stringify({ version: version + 1, value }));
   },
@@ -47,7 +95,7 @@ async function api(a) {
         ["USD", "EUR"].includes(a.from) &&
           ["USD", "EUR"].includes(a.to) &&
           a.from !== a.to,
-        "نرخ این مسیر را دستی وارد کن",
+        "Enter a manual rate for this pair",
       );
       const [r] = await (
         await fetch(
@@ -60,7 +108,7 @@ async function api(a) {
       ).json();
       check(
         r?.rate && Date.now() - Date.parse(r.date) < 432000000,
-        "نرخ قدیمی است",
+        "This rate is out of date",
       );
       return { rate: r.rate, source: "ECB · " + r.date };
     }
@@ -75,17 +123,18 @@ async function api(a) {
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const btn = (a, s, cl = "") =>
-  '<button type="button" class="' +
+  '<button type="button" class="btn ' +
   cl +
   '" data-act="' +
   esc(a) +
   '">' +
-  s +
+  (marks[a.split(":")[0]] ? icon(marks[a.split(":")[0]]) : "") +
+  s.replace(/^\+ /, "") +
   "</button>";
 const input = (id, s, v = "", num = false, ph = "") =>
   "<label>" +
   s +
-  '<input autocomplete="off" ' +
+  '<input class="input" autocomplete="off" ' +
   (num ? 'inputmode="decimal"' : "") +
   ' id="' +
   id +
@@ -110,13 +159,13 @@ const opts = (map, v) =>
 const sel = (id, s, map, v) =>
   "<label>" +
   s +
-  '<select id="' +
+  '<select class="select" id="' +
   id +
   '">' +
   opts(map, v) +
   "</select></label>";
 const box = (group, id, s, yes = false) =>
-  '<label class="choice"><input type="checkbox" name="' +
+  '<label class="choice"><input class="checkbox" type="checkbox" name="' +
   group +
   '" value="' +
   esc(id) +
@@ -126,10 +175,10 @@ const box = (group, id, s, yes = false) =>
   esc(s) +
   "</label>";
 const currencies = {
-  USD: "دلار USD",
-  EUR: "یورو EUR",
-  IRT: "تومان IRT",
-  IRR: "ریال IRR",
+  USD: "USD",
+  EUR: "EUR",
+  IRT: "IRT · Toman",
+  IRR: "IRR · Rial",
 };
 const currency = (id, s, v = "USD") => sel(id, s, currencies, v);
 const row = (...values) => '<div class="row">' + values.join("") + "</div>";
@@ -144,9 +193,9 @@ const money = (n, c) =>
   " " +
   c +
   "</bdi>";
-const card = (s) => "<article>" + s + "</article>",
+const card = (s) => '<article class="card">' + s + "</article>",
   hero = (s, v, x = "") =>
-    '<article class="hero">' +
+    '<article class="total">' +
     s +
     "<strong>" +
     v +
@@ -170,23 +219,17 @@ const summary = (shares, c) =>
 const list = (arr, f) => arr.map(f).join("");
 const title = (s) => "<h1>" + s + "</h1>";
 const statuses = {
-  open: "در حال انجام",
-  done: "در انتظار وصول",
-  received: "وصول شده",
-  cancelled: "لغو شده",
+  open: "In progress",
+  done: "Awaiting receipt",
+  received: "Received",
+  cancelled: "Cancelled",
 };
 const tabs = {
-  home: ["خانه", "M3 10L12 3 21 10V21H15V14H9V21H3Z"],
-  orders: ["سفارش‌ها", "M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13"],
-  calc: [
-    "محاسبه",
-    "M4 3H20V21H4ZM8 7H16M8 12H9M12 12H13M16 12H17M8 16H9M12 16H13M16 16H17",
-  ],
-  balances: ["تسویه", "M20 6H4V20H20ZM4 6L17 2V6M20 11H14V15H20"],
-  team: [
-    "تیم",
-    "M3 20Q3 13 10 13T17 20M14 7A4 4 0 1 1 6 7A4 4 0 1 1 14 7M17 6Q22 9 17 12M18 14Q22 15 22 20",
-  ],
+  home: ["Home", House],
+  orders: ["Orders", ClipboardList],
+  calc: ["Tools", Calculator],
+  balances: ["Payouts", Wallet],
+  team: ["Team", Users],
 };
 function toast(s) {
   clearTimeout(timer);
@@ -194,12 +237,12 @@ function toast(s) {
   $("toast").textContent = s;
   timer = setTimeout(() => ($("toast").hidden = true), 4200);
 }
-function modal(html, fn, label = "تأیید") {
+function modal(html, fn, label = "Confirm") {
   action = fn;
   dialog.innerHTML =
     html +
     '<div id="issue"></div>' +
-    actions(btn("close", "برگشت"), fn ? btn("yes", label, "primary") : "");
+    actions(btn("close", "Back"), fn ? btn("yes", label, "primary") : "");
   if (!dialog.open) dialog.showModal();
 }
 async function load(id) {
@@ -219,8 +262,8 @@ async function save(a, dest = page) {
   t.bot = bot;
   dialog.close();
   if (a.type === "save") draft = false;
-  go(dest);
-  toast("ثبت شد");
+  go(dest === "inspect" ? "orders" : dest);
+  toast("Saved");
   return r;
 }
 function balances() {
@@ -242,9 +285,9 @@ function balances() {
 }
 function receiptForm() {
   return (
-    title("تأیید وصول") +
+    title("Confirm receipt") +
     card(
-      "<h2>سفارش‌های تحویل‌شده</h2>" +
+      "<h2>Delivered orders</h2>" +
         list(
           t.orders.filter((o) => o.status === "done"),
           (o) =>
@@ -255,34 +298,33 @@ function receiptForm() {
               active === o.id,
             ),
         ) +
-        "<p>برای برداشت مشترک، سفارش‌هایی با ارز یکسان انتخاب کن.</p>" +
-        box("hasReceipt", "yes", "رسید تبدیل ارز یا برداشت دارم") +
+        "<p>Choose orders in one currency for a shared withdrawal.</p>" +
+        box("hasReceipt", "yes", "Use a withdrawal receipt") +
         '<section id="fields" hidden>' +
-        sel("basis", "مبنای برداشت", {
-          gross: "کل سفارش‌ها قبل از کسری داخلی",
-          net: "خالص بعد از کارمزد سفارش",
+        sel("basis", "Withdrawal basis", {
+          gross: "Gross before internal deductions",
+          net: "Net after order fees",
         }) +
         row(
-          input("source", "مبلغ برداشت", "", true),
-          currency("destination", "ارز دریافتی", "EUR"),
+          input("source", "Withdrawal amount", "", true),
+          currency("destination", "Received in", "EUR"),
         ) +
         row(
-          input("before", "قبل از کارمزد", "", true),
-          input("cost", "کارمزد رسید", "", true),
+          input("before", "Before fees", "", true),
+          input("cost", "Transfer fee", "", true),
         ) +
-        input("net", "خالص واریزی", "", true) +
-        "<p>کارمزد این رسید قبلاً کسر شده و دوباره کم نمی‌شود.</p></section>" +
-        btn("previewCollect", "بررسی سهم‌ها", "primary"),
+        input("net", "Net received", "", true) +
+        "<p>This fee is already included in the net amount.</p></section>" +
+        btn("previewCollect", "Review shares", "primary"),
     )
   );
 }
 function order(o) {
   let header = spread(
     "<b>" + esc(o.title) + "</b> · " + o.id,
-    '<span class="badge">' + statuses[o.status] + "</span>",
+    '<span class="pill">' + statuses[o.status] + "</span>",
   );
-  let body =
-    o.net != null ? spread("خالص سفارش", money(o.net, o.original)) : "";
+  let body = o.net != null ? spread("Order net", money(o.net, o.original)) : "";
   if (o.target)
     body +=
       '<progress style="width:100%" value="' +
@@ -291,25 +333,29 @@ function order(o) {
       o.target +
       '"></progress>' +
       spread(
-        "پیشرفت " + Math.floor((100 * o.progress) / o.target) + "٪",
+        "Progress " + Math.floor((100 * o.progress) / o.target) + "%",
         "<bdi>" + o.progress + " / " + o.target + "</bdi>",
       );
-  if (o.shares) body += summary(o.shares, o.currency);
+  if (o.shares)
+    body +=
+      "<details><summary>Individual shares</summary>" +
+      summary(o.shares, o.currency) +
+      "</details>";
   if (o.unassigned || o.remaining)
     body += spread(
-      "اختصاص‌نیافته",
+      "Unallocated",
       o.unassigned != null
         ? money(o.unassigned, o.currency)
         : money(o.remaining, o.original),
     );
   if (o.receipt)
     body += spread(
-      "خالص کل رسید",
+      "Net receipt",
       money(amount(o.receipt.net, o.receipt.to), o.receipt.to),
     );
   if (o.progressBy && o.target && o.net != null)
     body +=
-      "<details><summary>مشارکت خصوصی</summary>" +
+      "<details><summary>Private contributions</summary>" +
       list(Object.entries(o.progressBy), ([id, n]) =>
         spread(
           who(id) + " · " + n,
@@ -319,64 +365,114 @@ function order(o) {
       "</details>";
   if (o.gross != null || o.fees?.length)
     body +=
-      "<details><summary>جزئیات مالی</summary>" +
-      (o.gross != null ? spread("ناخالص", money(o.gross, o.original)) : "") +
+      "<details><summary>Financial details</summary>" +
+      (o.gross != null ? spread("Gross", money(o.gross, o.original)) : "") +
       list(o.fees || [], (f) =>
-        spread(esc(f.label || "کارمزد"), money(f.cost, o.original)),
+        spread(esc(f.label || "Fee"), money(f.cost, o.original)),
       ) +
       "</details>";
   let buttons = [];
   if (o.status === "open") {
-    if (o.editable) buttons.push(btn("edit:" + o.id, "ویرایش"));
+    if (o.editable) buttons.push(btn("edit:" + o.id, "Edit"));
     if (o.target && (t.owner || o.own))
-      buttons.push(btn("cash:" + o.id, "ثبت آورده"));
+      buttons.push(btn("cash:" + o.id, "Log contribution"));
     if (o.canManage && can("done"))
-      buttons.push(btn("done:" + o.id, "تحویل شد"));
+      buttons.push(btn("done:" + o.id, "Mark delivered"));
     if (o.canManage && can("cancel"))
-      buttons.push(btn("cancel:" + o.id, "لغو", "danger"));
+      buttons.push(btn("cancel:" + o.id, "Cancel", "danger"));
   }
   if (o.unassigned && t.owner)
-    buttons.push(btn("allocate:" + o.id, "تخصیص مانده"));
+    buttons.push(btn("allocate:" + o.id, "Allocate balance"));
   if (o.status === "done" && t.owner)
-    buttons.push(btn("collect:" + o.id, "ثبت وصول"));
+    buttons.push(btn("collect:" + o.id, "Confirm receipt"));
   return card(header + body + actions(...buttons));
 }
+
+const waves =
+  '<svg class="waves" viewBox="0 0 350 180" preserveAspectRatio="none" aria-hidden="true">' +
+  Array.from(
+    { length: 28 },
+    (_, i) =>
+      '<path d="M 75 ' +
+      (200 + i * 2) +
+      " C 220 " +
+      (150 - i * 5) +
+      " 248 " +
+      (218 - i * 4) +
+      " 377 " +
+      (70 - i * 4) +
+      '"/>',
+  ).join("") +
+  "</svg>";
+function compact(o) {
+  return btn(
+    "inspect:" + o.id,
+    '<span class="glyph">' +
+      icon(o.target ? Layers : Receipt) +
+      '</span><span class="info"><b>' +
+      esc(o.title) +
+      "</b><small>" +
+      statuses[o.status] +
+      " · " +
+      esc(o.id.toUpperCase()) +
+      "</small></span>" +
+      (o.net != null ? money(o.net, o.original) : "") +
+      icon(ChevronRight),
+    "entry",
+  );
+}
 function home() {
-  let totals = units
+  const listAll = balances();
+  const totals = units
     .map((c) => [
       c,
-      balances()
-        .filter((r) => r.c === c)
-        .reduce((a, r) => a + r.n, 0),
+      listAll.filter((r) => r.c === c).reduce((a, r) => a + r.n, 0),
     ])
     .filter((x) => x[1]);
-  let shown = totals.map(([c, n]) => money(n, c)).join("<br>") || "۰";
-  let opened = t.orders.filter((o) => o.status === "open").length,
-    waiting = t.orders.filter((o) => o.status === "done").length;
+  const count = (status) => t.orders.filter((o) => o.status === status).length;
+  const waiting = count("done");
+  let shown =
+    totals.map(([c, n]) => money(n, c)).join("<br>") ||
+    "<bdi>0.00 <em>USD</em></bdi>";
   return (
-    hero(
-      t.owner ? "ماندهٔ قابل پرداخت تیم" : "ماندهٔ قابل مشاهده",
-      shown,
-      "<p>" +
-        opened +
-        " سفارش باز · " +
-        waiting +
-        " در انتظار وصول</p>" +
-        actions(
-          btn("balances", "مشاهدهٔ مانده‌ها"),
-          t.owner && waiting ? btn("collect", "تأیید وصول") : "",
-        ),
+    '<section class="summaryBox">' +
+    waves +
+    btn(
+      "balances",
+      "<span>" +
+        (t.owner ? "Team balance" : "Visible balance") +
+        "</span>" +
+        icon(ArrowUpRight),
+      "jump",
     ) +
-    row(
-      can("create") ? btn("new", "＋ سفارش جدید") : "",
-      btn("calc", "محاسبه سریع"),
-    ) +
+    "<strong>" +
+    shown +
+    '</strong><div class="statsRow"><span><i></i>' +
+    count("open") +
+    " active</span><span><i></i>" +
+    waiting +
+    " awaiting receipt</span></div></section>" +
+    '<div class="shortcuts">' +
+    (can("create") ? btn("new", "New order", "primary") : "") +
+    btn("calc", icon(Calculator) + "Quick split") +
+    "</div>" +
+    (waiting && t.owner
+      ? btn(
+          "collect",
+          icon(Coins) + "Confirm receipt" + icon(ChevronRight),
+          "entry",
+        )
+      : "") +
+    '<div class="sectionHead"><h2>Recent orders</h2>' +
+    btn("orders", "View all " + icon(ChevronRight), "linkBtn") +
+    "</div>" +
     (t.orders.length
-      ? "<h2>آخرین سفارش‌ها</h2>" + list(t.orders.slice(-3).reverse(), order)
-      : card(
-          "<h2>اولین تقسیم درآمد</h2><p>برای شروع، مبلغ و تعداد نفرات کافی است. برای پیگیری طلب‌ها هم‌تیمی‌ها را با نام دلخواه اضافه کن.</p>" +
-            actions(btn("team", "افزودن عضو"), btn("example", "مثال ۲۱ دلاری")),
-        ))
+      ? card(list(t.orders.slice(-4).reverse(), compact))
+      : '<section class="blank"><div class="stack">' +
+        icon(Receipt) +
+        "</div><h2>No orders yet</h2><p>Start a new order or try a sample split to see how earnings are shared.</p>" +
+        btn("example", "Try a $21 split " + icon(MoveRight), "linkBtn") +
+        "</section>")
   );
 }
 function feeRow(f = {}, pay = false) {
@@ -385,30 +481,25 @@ function feeRow(f = {}, pay = false) {
     '<article data-fee="' +
     k +
     '">' +
-    spread("کارمزد", btn("remove", "حذف", "danger")) +
-    input(k + "label", "مرحله", f.label || "", false, "PayPal") +
+    spread("Fee", btn("remove", "Remove", "danger")) +
+    input(k + "label", "Stage", f.label || "", false, "PayPal") +
     row(
-      input(k + "value", "هزینه", f.value, true),
+      input(k + "value", "Fee", f.value, true),
       sel(
         k + "unit",
-        "واحد",
-        { same: "ارز مبلغ", percent: "درصد", ...currencies },
+        "Unit",
+        { same: "Same currency", percent: "Percent", ...currencies },
         f.percent ? "percent" : f.currency || "same",
       ),
     ) +
-    input(
-      k + "rate",
-      "نرخ هر واحد هزینه به ارز مبلغ، در صورت تفاوت",
-      f.rate,
-      true,
-    ) +
+    input(k + "rate", "Rate per fee unit if different", f.rate, true) +
     sel(
       k + "mode",
-      "وضعیت",
+      "Treatment",
       {
-        deduct: pay ? "کسر از سهم فرد" : "کسر قبل از تقسیم",
-        included: "قبلاً کسر شده",
-        ...(pay ? { sender: "جداگانه با فرستنده" } : {}),
+        deduct: pay ? "Deduct from payout" : "Deduct before splitting",
+        included: "Already deducted",
+        ...(pay ? { sender: "Sender pays extra" } : {}),
       },
       f.mode,
     ) +
@@ -420,7 +511,7 @@ function fees(data = [], pay = false) {
     '<div id="feeList">' +
     list(data, (f) => feeRow(f, pay)) +
     "</div>" +
-    btn(pay ? "payfee" : "fee", "＋ کارمزد")
+    btn(pay ? "payfee" : "fee", "+ Fee")
   );
 }
 function readFees() {
@@ -439,29 +530,37 @@ function readFees() {
 }
 function calculator() {
   return (
-    title("محاسبهٔ سریع") +
+    title("Tools") +
+    '<div class="switcher">' +
+    btn("splitTab", "Split", "active") +
+    btn("fxTab", "Exchange") +
+    '</div><div id="tabSplit">' +
     card(
-      row(input("gross", "مبلغ", "", true, "21"), currency("currency", "ارز")) +
-        input("count", "تعداد نفرات", "4", true) +
+      row(
+        input("gross", "Amount", "", true, "21"),
+        currency("currency", "Currency"),
+      ) +
+        input("count", "People", "4", true) +
         fees() +
-        btn("quick", "تقسیم درآمد", "primary") +
+        btn("quick", "Calculate shares", "primary") +
         '<section id="answer"></section>',
     ) +
-    title("تبدیل ارز") +
+    '</div><div id="tabFx" hidden>' +
     card(
-      input("value", "مبلغ", "", true) +
-        row(currency("from", "از"), currency("to", "به", "EUR")) +
+      input("value", "Amount", "", true) +
+        row(currency("from", "From"), currency("to", "To", "EUR")) +
         rateFields() +
-        btn("convert", "محاسبه معادل", "primary") +
+        btn("convert", "Convert", "primary") +
         '<section id="fx"></section>',
-    )
+    ) +
+    "</div>"
   );
 }
 function rateFields() {
   return (
-    input("rate", "نرخ مقصد برای یک واحد مبدأ", "", true) +
-    btn("online", "دریافت نرخ مرجع دلار و یورو") +
-    '<p id="sourceInfo">برای ریال و تومان ضریب ۱۰ خودکار است. نرخ بازار ایران را دستی وارد کن.</p>'
+    input("rate", "Rate per source unit", "", true) +
+    btn("online", "Get USD / EUR rate") +
+    '<p id="sourceInfo">Rial and toman convert at 10 to 1. Enter market rates manually.</p>'
   );
 }
 function line(l = {}) {
@@ -470,10 +569,10 @@ function line(l = {}) {
     '<article data-line="' +
     k +
     '">' +
-    spread("بخش سفارش", btn("remove", "حذف", "danger")) +
+    spread("Order item", btn("remove", "Remove", "danger")) +
     input(
       k + "name",
-      "عنوان",
+      "Item name",
       l.title || "",
       false,
       "Dirty Cash / Key / Boost",
@@ -481,53 +580,61 @@ function line(l = {}) {
     row(
       sel(
         k + "basis",
-        "نوع قیمت",
-        { unit: "قیمت واحد", total: "کل بخش", percent: "درصد از کل" },
+        "Pricing",
+        {
+          unit: "Unit price",
+          total: "Item total",
+          percent: "Percent of total",
+        },
         l.basis,
       ),
-      input(k + "price", "قیمت یا درصد", l.price, true),
+      input(k + "price", "Price or %", l.price, true),
     ) +
     row(
-      input(k + "qty", "تعداد برای قیمت واحد", l.qty || "1", false, "6.5M"),
+      input(k + "qty", "Quantity", l.qty || "1", false, "6.5M"),
       sel(
         k + "unit",
-        "قیمت برای",
-        { 1: "یک عدد", 1000: "هر هزار", 1000000: "هر میلیون" },
+        "Price per",
+        { 1: "Single unit", 1000: "Thousand", 1000000: "Million" },
         String(l.unit || 1),
       ),
     ) +
-    "<details><summary>اعضای این بخش</summary>" +
+    "<details><summary>Participants</summary>" +
     list(t.members, (m) => box(k, m.id, m.label, l.people?.includes(m.id))) +
     "</details></article>"
   );
 }
 function editor(d = {}) {
   return (
-    title(editId ? "ویرایش سفارش" : "سفارش جدید") +
+    title(editId ? "Edit order" : "New order") +
     card(
-      input("title", "نام سفارش", d.title, false, "Rob Run · EU Veteran") +
+      input("title", "Order name", d.title, false, "Rob Run · EU Veteran") +
         row(
-          input("gross", "مبلغ کل", d.gross, true, "یا از ردیف‌ها"),
-          currency("currency", "ارز", d.currency),
+          input("gross", "Total amount", d.gross, true, "Or use items"),
+          currency("currency", "Currency", d.currency),
         ) +
         '<div id="lines">' +
         list(d.lines || [], line) +
         "</div>" +
-        actions(btn("line", "＋ آیتم یا خدمت"), btn("rob", "＋ Rob Run")) +
-        input("target", "هدف جمع‌آوری اختیاری", d.target, false, "6M") +
+        actions(btn("line", "+ Item or service"), btn("rob", "+ Rob Run")) +
+        '<details id="targetBox" ' +
+        (d.target ? "open" : "") +
+        "><summary>Collection target</summary>" +
+        input("target", "Target quantity", d.target, false, "6M") +
+        "</details>" +
         "<hr>" +
         fees(d.fees),
     ) +
     card(
-      "<h2>تقسیم بین اعضا</h2>" +
+      "<h2>Participants</h2>" +
         sel(
           "split",
-          "روش تقسیم",
+          "Split method",
           {
-            equal: "سهم ثابت و تقسیم مساوی باقی‌مانده",
-            manual: "کاملاً دستی",
-            hold: "باقی‌مانده فعلاً تخصیص پیدا نکند",
-            lines: "جداگانه برای هر بخش",
+            equal: "Equal after fixed shares",
+            manual: "Manual shares",
+            hold: "Leave remainder open",
+            lines: "Split per item",
           },
           d.split,
         ) +
@@ -539,15 +646,18 @@ function editor(d = {}) {
               m.label,
               d.people ? d.people.includes(m.id) : true,
             ),
-            input("fixed" + m.id, "سهم ثابت", d.fixed?.[m.id], true, "اختیاری"),
+            input(
+              "fixed" + m.id,
+              "Fixed share",
+              d.fixed?.[m.id],
+              true,
+              "Optional",
+            ),
           ),
         ) +
-        btn("preview", "بررسی سفارش", "primary") +
+        btn("preview", "Review order", "primary") +
         (!editId
-          ? actions(
-              btn("draft", "ذخیرهٔ پیش‌نویس"),
-              btn("readDraft", "باز کردن پیش‌نویس"),
-            )
+          ? actions(btn("draft", "Save draft"), btn("readDraft", "Load draft"))
           : ""),
     )
   );
@@ -578,43 +688,43 @@ function readOrder() {
 }
 function accounts() {
   return (
-    title("مانده‌ها") +
+    title("Balances") +
     (list(balances(), (r) =>
       card(
         spread(who(r.id), money(r.n, r.c)) +
           "<p>" +
           r.rows.length +
-          " سفارش قابل تسویه</p>" +
+          " open items</p>" +
           list(r.rows, (o) => spread(esc(o.title), money(o.left[r.id], r.c))) +
-          (t.owner ? btn("pay:" + r.id + ":" + r.c, "تسویه", "primary") : ""),
+          (t.owner ? btn("pay:" + r.id + ":" + r.c, "Payouts", "primary") : ""),
       ),
-    ) || card("هیچ طلب وصول‌شده‌ای باقی نمانده.")) +
-    title("سابقهٔ پرداخت") +
+    ) || card("All caught up.")) +
+    title("Payment history") +
     (list(t.events.slice().reverse(), (e) =>
       card(
         spread(who(e.member), money(e.net, e.to)) +
           "<small>" +
-          new Date(e.at).toLocaleDateString("fa-IR") +
+          new Date(e.at).toLocaleDateString("en-GB") +
           " · " +
           esc(e.method) +
           "</small>" +
-          spread("کسر از مانده", money(e.base, e.from)) +
+          spread("Balance used", money(e.base, e.from)) +
           list(e.additional || [], (x) =>
-            spread("طلب قبلی", money(x.value, x.from)),
+            spread("Prior balance", money(x.value, x.from)),
           ) +
-          (e.total ? spread("کل هزینه", money(e.total, e.to)) : "") +
+          (e.total ? spread("Total cost", money(e.total, e.to)) : "") +
           "<small>" +
           esc(e.source || "") +
           " " +
           esc(e.rate || "") +
           "</small>" +
           (e.reversed
-            ? "<aside>برگشت خورد · " + esc(e.reversed.reason) + "</aside>"
+            ? "<aside>Reversed · " + esc(e.reversed.reason) + "</aside>"
             : t.owner
-              ? actions(btn("reverse:" + e.id, "برگشت ثبت", "danger"))
+              ? actions(btn("reverse:" + e.id, "Reverse payment", "danger"))
               : ""),
       ),
-    ) || "<p>هنوز پرداختی ثبت نشده.</p>")
+    ) || "<p>No payments yet.</p>")
   );
 }
 function payment(r) {
@@ -623,10 +733,10 @@ function payment(r) {
     ? t.orders.filter((o) => o.currency === ref.original && o.left?.[r.id] > 0)
     : [];
   return (
-    title("تسویه با " + who(r.id)) +
-    hero("ماندهٔ این ارز", money(r.n, r.c)) +
+    title("Pay " + who(r.id)) +
+    hero("Outstanding", money(r.n, r.c)) +
     card(
-      "<h2>انتخاب طلب‌ها</h2>" +
+      "<h2>Select orders</h2>" +
         list(r.rows, (o) =>
           box(
             "selected",
@@ -635,20 +745,20 @@ function payment(r) {
             true,
           ),
         ) +
-        input("value", "مبلغ جزئی، خالی برای کل انتخاب", "", true) +
+        input("value", "Partial amount (blank for all)", "", true) +
         row(
-          sel("from", "از", { [r.c]: currencies[r.c] }),
-          currency("to", "به", r.c),
+          sel("from", "From", { [r.c]: currencies[r.c] }),
+          currency("to", "To", r.c),
         ) +
         rateFields() +
-        "<details><summary>استفاده از نرخ خالص یک برداشت</summary><p>برای طلب قدیمی، مبلغ اصلی و خالص یک رسید را وارد کن.</p>" +
+        "<details><summary>Use a previous exchange rate</summary><p>Enter the original and net amounts from a receipt.</p>" +
         row(
-          input("src", "مبلغ اصلی", "", true),
-          input("dst", "خالص واریزی", "", true),
+          input("src", "Original amount", "", true),
+          input("dst", "Net received", "", true),
         ) +
         "</details>" +
         (others.length
-          ? "<h2>طلب قبلی با نرخ خالص همین رسید</h2><p>برای پرداخت یکجای طلب‌های قبلی، ارز مقصد را تغییر نده و فقط یک برداشت را انتخاب کن.</p>" +
+          ? "<h2>Use this rate for prior balances</h2><p>Keep the destination currency and select a single withdrawal.</p>" +
             list(others, (o) =>
               box(
                 "additional",
@@ -661,33 +771,33 @@ function payment(r) {
               ),
             )
           : "") +
-        input("method", "روش پرداخت", "انتقال دستی") +
+        input("method", "Payment method", "Manual transfer") +
         fees([], true) +
-        btn("previewPay", "پیش‌نمایش پرداخت", "primary"),
+        btn("previewPay", "Preview payment", "primary"),
     )
   );
 }
 function team() {
   return (
-    title("مدیریت تیم") +
+    title("Team settings") +
     card(
-      row(input("newTeam", "نام دفتر جدید"), btn("createTeam", "ساخت تیم")),
+      row(input("newTeam", "Workspace name"), btn("createTeam", "Create team")),
     ) +
     (t.owner
       ? card(
-          row(input("label", "نام یا لقب عضو"), btn("member", "افزودن عضو")),
+          row(input("label", "Name or alias"), btn("member", "Add member")),
         ) +
         list(t.requests, (r) =>
           card(
-            "درخواست اتصال " +
+            "Link request " +
               esc(r.label) +
               " <bdi>" +
               r.uid +
-              "</bdi> به " +
+              "</bdi> To " +
               who(r.member) +
               actions(
-                btn("accept:" + r.id, "تأیید هویت"),
-                btn("deny:" + r.id, "رد", "danger"),
+                btn("accept:" + r.id, "Approve"),
+                btn("deny:" + r.id, "Decline", "danger"),
               ),
           ),
         )
@@ -696,26 +806,26 @@ function team() {
       card(
         spread(
           who(m.id),
-          "<small>" + (m.linked ? "متصل" : "بدون حساب") + "</small>",
+          "<small>" + (m.linked ? "Linked" : "Local") + "</small>",
         ) +
           (t.owner && m.id !== t.me
             ? actions(
-                btn("rights:" + m.id, "دسترسی‌ها"),
-                !m.linked ? btn("invite:" + m.id, "لینک دعوت") : "",
+                btn("rights:" + m.id, "Permissions"),
+                !m.linked ? btn("invite:" + m.id, "Invite") : "",
               )
             : ""),
       ),
     ) +
-    btn("refresh", "به‌روزرسانی دفتر") +
+    btn("refresh", "Refresh ledger") +
     (t.owner
       ? card(
-          "<h2>پشتیبان دفتر</h2><p>" +
+          "<h2>Backup</h2><p>" +
             (demo
-              ? "فایل آزمایشی بدون رمز است. فقط دادهٔ ساختگی وارد کن."
-              : "نسخهٔ رمزگذاری‌شده با همین حساب و کلید بات در یک دفتر جدا باز می‌شود. دعوت‌ها و دسترسی‌های قبلی بازیابی نمی‌شوند.") +
+              ? "Demo backups are unencrypted. Use sample data only."
+              : "Encrypted backups open in a separate ledger using this account and bot key. Invites and access rights are excluded.") +
             "</p>" +
-            btn("backup", "دریافت پشتیبان") +
-            '<label>بازیابی در دفتر جدید<input type="file" id="restore" accept=".backup"></label>',
+            btn("backup", "Download backup") +
+            '<label>Restore as a new ledger<input type="file" id="restore" accept=".backup"></label>',
         )
       : "")
   );
@@ -734,14 +844,25 @@ function go(next, id, c) {
     );
   } else if (next === "pay")
     root.innerHTML = payment(balances().find((r) => r.id === id && r.c === c));
-  else if (next === "orders")
+  else if (next === "inspect") {
+  } else if (next === "orders")
     root.innerHTML =
-      title("سفارش‌ها") +
+      title("Orders") +
       actions(
-        can("create") ? btn("new", "＋ سفارش جدید") : "",
-        t.owner ? btn("collect", "وصول چند سفارش") : "",
+        can("create") ? btn("new", "+ New order") : "",
+        t.owner ? btn("collect", "Batch receipt") : "",
       ) +
-      (list(t.orders.slice().reverse(), order) || "<p>سفارشی وجود ندارد.</p>");
+      (list(
+        t.orders.slice().reverse(),
+        (o) =>
+          '<details class="orderRow"><summary>' +
+          esc(o.title) +
+          '<span class="pill">' +
+          statuses[o.status] +
+          "</span></summary>" +
+          order(o) +
+          "</details>",
+      ) || "<p>No orders yet.</p>");
   else
     root.innerHTML = {
       home,
@@ -750,35 +871,54 @@ function go(next, id, c) {
       team,
       collect: receiptForm,
     }[next]();
+  if (next === "inspect") {
+    let o = t.orders.find((x) => x.id === id);
+    root.innerHTML = order(o);
+  }
+  if (["inspect", "new", "pay", "collect"].includes(next))
+    root.insertAdjacentHTML(
+      "afterbegin",
+      btn(
+        next === "pay" ? "balances" : "orders",
+        icon(ArrowLeft) + "Back",
+        "linkBtn",
+      ),
+    );
+  if (next === "team") {
+    const end = root.lastElementChild;
+    if (t.owner && end.tagName === "ARTICLE") {
+      const section = document.createElement("details");
+      section.innerHTML = "<summary>Backup & restore</summary>";
+      root.append(section);
+      section.append(end);
+    }
+  }
+  if (next === "pay") updateRate();
   $("nav").innerHTML = list(Object.entries(tabs), ([key, [label, path]]) =>
-    btn(
-      key,
-      '<svg viewBox="0 0 24 24"><path d="' + path + '"/></svg>' + label,
-      next === key ? "active" : "",
-    ),
+    btn(key, icon(path) + label, next === key ? "active" : ""),
   );
   window.scrollTo(0, 0);
 }
 function access(id) {
   let m = t.members.find((m) => m.id === id);
   let right = {
-    create: "ساخت",
-    edit: "ویرایش سفارش خود",
-    done: "تحویل سفارش خود",
-    cancel: "لغو سفارش خود",
+    create: "Create",
+    edit: "Edit own orders",
+    done: "Mark own orders delivered",
+    cancel: "Cancel own orders",
   };
   let visible = {
-    gross: "درآمد ناخالص",
-    net: "درآمد خالص",
-    fees: "کارمزدها",
-    others: "سهم دیگران",
+    gross: "Gross income",
+    net: "Net income",
+    fees: "Fees",
+    others: "Other shares",
   };
   modal(
-    title("دسترسی " + who(id)) +
+    title("Permissions for " + who(id)) +
       list(Object.entries(right), ([k, s]) =>
         box("rights", k, s, m.rights.includes(k)),
       ) +
-      "<h2>نمایش مشترک برای کل تیم</h2>" +
+      "<h2>Visible to the team</h2>" +
       list(Object.entries(visible), ([k, s]) =>
         box("visible", k, s, t.visible.includes(k)),
       ),
@@ -794,16 +934,26 @@ function access(id) {
 const feeSummary = (fees, c) =>
   list(fees, (f) =>
     spread(
-      esc(f.label || "کارمزد") +
+      esc(f.label || "Fee") +
         " · " +
-        { sender: "با فرستنده", included: "قبلاً کسر شده", deduct: "کسر شود" }[
-          f.mode
-        ],
+        {
+          sender: "Sender pays",
+          included: "Already deducted",
+          deduct: "Deducted",
+        }[f.mode],
       money(f.cost, c),
     ),
   );
 async function click(el) {
   const [k, id, c] = el.dataset.act.split(":");
+  if (k === "inspect") return go("inspect", id);
+  if (k === "splitTab" || k === "fxTab") {
+    $("tabSplit").hidden = k !== "splitTab";
+    $("tabFx").hidden = k !== "fxTab";
+    for (const n of root.querySelectorAll(".switcher button"))
+      n.classList.toggle("active", n === el);
+    return;
+  }
   if (Object.hasOwn(tabs, k) || ["new", "pay", "collect"].includes(k))
     return go(k, id, c);
   if (k === "edit") {
@@ -845,12 +995,16 @@ async function click(el) {
         k === "rob" ? { title: "Dirty Cash", qty: "6M", unit: 1000000 } : {},
       ),
     );
+    if (k === "rob") $("targetBox").open = true;
     if (k === "rob" && !val("target")) $("target").value = "6M";
     return;
   }
   if (k === "quick") {
     let n = +latin(val("count"));
-    check(Number.isInteger(n) && n >= 1 && n <= 100, "تعداد بین ۱ تا ۱۰۰ باشد");
+    check(
+      Number.isInteger(n) && n >= 1 && n <= 100,
+      "Choose between 1 and 100 people",
+    );
     let data = {
       currency: val("currency"),
       gross: val("gross"),
@@ -860,25 +1014,25 @@ async function click(el) {
     let q = quote(data);
     $("answer").innerHTML =
       hero(
-        "خالص",
+        "Net",
         money(q.net, data.currency),
         "<p>" +
           [...new Set(Object.values(q.shares))]
             .map(
               (s) =>
                 Object.values(q.shares).filter((x) => x === s).length +
-                " نفر × " +
+                " people × " +
                 money(s, data.currency),
             )
             .join("<br>") +
           "</p>",
-      ) + (can("create") ? btn("keep", "ذخیره در دفتر") : "");
+      ) + (can("create") ? btn("keep", "Save as order") : "");
     return;
   }
   if (k === "keep") {
     check(
       t.members.length >= +latin(val("count")),
-      "اول در بخش تیم اعضا را اضافه کن",
+      "Add the participants to your team first",
     );
     draft = {
       data: {
@@ -897,12 +1051,12 @@ async function click(el) {
     if (val("from") !== from || val("to") !== to) return;
     $("rate").value = r.rate;
     $("rate").dataset.source = r.source;
-    $("sourceInfo").textContent = "نرخ مرجع " + r.source;
+    $("sourceInfo").textContent = "Reference rate " + r.source;
     return;
   }
   if (k === "convert")
     return ($("fx").innerHTML = hero(
-      "معادل",
+      "Converted amount",
       money(
         convert(
           amount(val("value"), val("from")),
@@ -915,51 +1069,51 @@ async function click(el) {
     ));
   if (k === "draft") {
     await api({ type: "draft", team: t.id, rev: t.rev, data: readOrder() });
-    return toast("پیش‌نویس در دفتر ذخیره شد");
+    return toast("Draft saved");
   }
   if (k === "readDraft") {
     let r = await api({ type: "readDraft", team: t.id });
-    check(r.data, "پیش‌نویس ذخیره‌شده‌ای نیست");
+    check(r.data, "No saved draft");
     return modal(
-      "ورودی‌های فعلی با پیش‌نویس قبلی جایگزین شوند؟",
+      "Replace the form with your saved draft?",
       () => {
         dialog.close();
         draft = { data: r.data };
         go("new");
       },
-      "باز کردن",
+      "Load",
     );
   }
   if (k === "preview") {
     let data = readOrder(),
       q = quote(data);
-    check(data.title, "نام سفارش را وارد کن");
+    check(data.title, "Enter an order name");
     return modal(
       title(esc(data.title)) +
-        hero("خالص قابل تقسیم", money(q.net, data.currency)) +
+        hero("Net to split", money(q.net, data.currency)) +
         feeSummary(q.fees, data.currency) +
         summary(q.shares, data.currency) +
         (q.remaining
-          ? spread("باقی‌مانده", money(q.remaining, data.currency))
+          ? spread("Remaining", money(q.remaining, data.currency))
           : ""),
       async () => {
         await save({ type: "save", data, id: editId }, "orders");
         draft = null;
       },
-      "ذخیره سفارش",
+      "Save order",
     );
   }
   if (k === "done" || k === "cancel")
     return modal(
       k === "done"
-        ? "تحویل را ثبت می‌کنی؟ برای ایجاد طلب، مالک باید وصول را هم تأیید کند."
-        : "این سفارش لغو شود؟",
+        ? "Mark as delivered? The owner still needs to confirm receipt."
+        : "Cancel this order?",
       () => save({ type: k, id }),
     );
   if (k === "allocate") {
     let o = t.orders.find((o) => o.id === id);
     return modal(
-      title("تخصیص مانده") +
+      title("Allocate balance") +
         money(o.unassigned, o.currency) +
         list(Object.keys(o.shares), (m) =>
           input("alloc" + m, who(m), "", true),
@@ -982,12 +1136,12 @@ async function click(el) {
       (t.owner
         ? sel(
             "member",
-            "عضو",
+            "Member",
             Object.fromEntries(
               Object.keys(o.shares).map((i) => [i, members()[i]]),
             ),
           )
-        : "") + input("cash", "مقدار", "", false, "300K"),
+        : "") + input("cash", "Quantity", "", false, "300K"),
       () =>
         save({
           type: "addCash",
@@ -999,7 +1153,7 @@ async function click(el) {
   }
   if (k === "previewCollect") {
     let ids = checked("collect");
-    check(ids.length, "یک سفارش انتخاب کن");
+    check(ids.length, "Choose an order");
     let receipt = checked("hasReceipt").length
       ? {
           basis: val("basis"),
@@ -1017,21 +1171,21 @@ async function click(el) {
       receipt,
     });
     return modal(
-      title("پیش‌نمایش وصول") +
+      title("Review receipt") +
         list(result, (o) =>
           card(
             esc(t.orders.find((x) => x.id === o.id).title) +
               summary(o.shares, o.currency) +
               (o.excluded
-                ? spread("کسری", money(o.excluded, o.currency))
+                ? spread("Deductions", money(o.excluded, o.currency))
                 : "") +
               (o.unassigned
-                ? spread("تخصیص نیافته", money(o.unassigned, o.currency))
+                ? spread("Unallocated", money(o.unassigned, o.currency))
                 : ""),
           ),
         ),
       () => save({ type: "collect", ids, receipt }, "balances"),
-      "پول را دریافت کرده‌ام",
+      "I received the funds",
     );
   }
   if (k === "previewPay") {
@@ -1044,39 +1198,39 @@ async function click(el) {
       to: val("to"),
       value: val("value"),
       rate: val("rate"),
-      source: $("rate").dataset.source || "دستی",
+      source: $("rate").dataset.source || "Manual",
       method: val("method"),
       fees: readFees(),
     };
-    check(a.ids.length, "حداقل یک طلب انتخاب کن");
+    check(a.ids.length, "Select at least one order");
     if (val("src") || val("dst")) {
       a.ratio = { source: val("src"), net: val("dst") };
-      a.source = "نرخ رسید";
+      a.source = "Receipt rate";
       a.rate = "";
     }
     let p = await api({ ...a, type: "previewPay" });
     return modal(
-      title("تسویه با " + who(active)) +
-        hero("دریافتی عضو", money(p.net, p.to)) +
-        spread("مبلغ اصلی", money(p.base, p.from)) +
+      title("Pay " + who(active)) +
+        hero("Member receives", money(p.net, p.to)) +
+        spread("Original amount", money(p.base, p.from)) +
         list(p.additional, (x) =>
           spread(
-            "طلب قبلی " + money(x.value, x.from),
+            "Prior balance " + money(x.value, x.from),
             money(x.converted, p.to),
           ),
         ) +
         feeSummary(p.fees, p.to) +
-        spread("هزینهٔ فرستنده", money(p.total, p.to)) +
-        spread("ماندهٔ انتخاب‌ها", money(p.after, p.from)) +
-        "<p>پول را خارج از بات بپرداز. این دکمه فقط پرداخت انجام‌شده را ثبت می‌کند.</p>",
+        spread("Sender pays", money(p.total, p.to)) +
+        spread("Remaining on selected orders", money(p.after, p.from)) +
+        "<p>Pay outside the bot. Confirm only after sending the money.</p>",
       () => save({ ...a, type: "pay" }, "balances"),
-      "پرداخت کرده‌ام، ثبت کن",
+      "I paid this amount",
     );
   }
   if (k === "reverse")
     return modal(
-      input("reason", "دلیل برگشت ثبت") +
-        "<p>طلب دوباره باز می‌شود. هیچ پولی جابه‌جا نمی‌شود.</p>",
+      input("reason", "Reason for reversal") +
+        "<p>This reopens the balance. No money will move.</p>",
       () => save({ type: "reverse", id, reason: val("reason") }),
     );
   if (k === "createTeam") {
@@ -1090,11 +1244,11 @@ async function click(el) {
   if (k === "invite") {
     if (demo)
       return modal(
-        "در حالت آزمایشی دعوت تلگرامی ارسال نمی‌شود. در نسخهٔ متصل، عضو باید درخواست عضویت کند و مالک هویت او را تأیید کند.",
+        "Invites are unavailable in demo mode. The owner approves each link request in Telegram.",
       );
     let r = await save({ type: "invite", member: id });
     return modal(
-      '<p>دعوت یک‌بارمصرف تا ۲۴ ساعت معتبر است. بعد از شروع بات، هویت عضو را تأیید کن.</p><input dir="ltr" readonly value="https://t.me/' +
+      '<p>This single-use invite expires in 24 hours. Verify the member before approval.</p><input dir="ltr" readonly value="https://t.me/' +
         esc(t.bot || "orderdotbot") +
         "?start=join_" +
         esc(r.invite) +
@@ -1105,7 +1259,7 @@ async function click(el) {
     return save({ type: "approve", request: id, accept: k === "accept" });
 }
 function error(e) {
-  let s = e.message || "خطای ارتباط، دوباره امتحان کن";
+  let s = e.message || "Connection failed. Try again";
   if (dialog.open) $("issue").textContent = s;
   else toast(s);
 }
@@ -1127,25 +1281,42 @@ root.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   modal(
-    "یک نسخه از این دفتر را بدون دسترسی اعضای قبلی باز کنم؟",
+    "Restore a separate copy without member access?",
     async () => {
-      check(file.size <= 3900000, "اندازهٔ فایل بیش از حد است");
+      check(file.size <= 3900000, "File too large");
       const copy = await api({ type: "restore", body: await file.text() });
       await load(copy.id);
       dialog.close();
       draft = null;
       go("home");
     },
-    "بازیابی",
+    "Restored",
   );
 });
+function updateRate() {
+  const hide =
+    val("from") === val("to") ||
+    (["IRR", "IRT"].includes(val("from")) &&
+      ["IRR", "IRT"].includes(val("to")));
+  $("rate").parentElement.hidden = hide;
+  $("sourceInfo").hidden = hide;
+  root.querySelector("[data-act=online]").hidden =
+    hide || ![val("from"), val("to")].every((c) => ["USD", "EUR"].includes(c));
+  if (hide) {
+    $("src").value = "";
+    $("dst").value = "";
+  }
+  $("src").closest("details").hidden = hide;
+}
 root.addEventListener("input", (e) => {
+  if (page === "pay" && e.target.id === "to") updateRate();
+
   if (page === "new" && $("title")) draft = { id: editId, data: readOrder() };
   if (e.target.name === "hasReceipt") $("fields").hidden = !e.target.checked;
   if (e.target.id === "rate" || ["from", "to"].includes(e.target.id)) {
     if (e.target.id !== "rate") $("rate").value = "";
     $("rate").dataset.source = "";
-    $("sourceInfo").textContent = "نرخ دستی";
+    $("sourceInfo").textContent = "Manual rate";
   }
   if ($("answer")) $("answer").innerHTML = "";
   if ($("fx")) $("fx").innerHTML = "";
@@ -1171,7 +1342,10 @@ async function start() {
       document.head.appendChild(script);
     });
     let app = window.Telegram.WebApp;
-    check(app.initData && app.Serverless, "از داخل تلگرام به‌روز وارد شو.");
+    check(
+      app.initData && app.Serverless,
+      "Open this app in the latest Telegram version.",
+    );
     app.ready();
     app.expand();
   }
@@ -1180,6 +1354,6 @@ async function start() {
 }
 start().catch((e) => {
   root.innerHTML = card(
-    esc(e.message || "ارتباط برقرار نشد") + "<p>دوباره از تلگرام باز کن.</p>",
+    esc(e.message || "Connection failed") + "<p>Reopen in Telegram.</p>",
   );
 });

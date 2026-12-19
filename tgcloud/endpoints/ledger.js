@@ -10,9 +10,7 @@ export default async function (input, ctx) {
     return result;
   } catch (e) {
     throw new EndpointError(
-      /^[آ-ی]/.test(e.message)
-        ? e.message
-        : "درخواست ثبت نشد. حساب را تازه کن.",
+      e.publicMessage ? e.message : "Request failed. Refresh the ledger.",
     );
   }
 }

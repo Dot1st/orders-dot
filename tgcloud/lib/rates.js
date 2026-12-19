@@ -3,7 +3,7 @@ import { check } from "./money.js";
 export async function rates(from, to) {
   check(
     ["USD", "EUR"].includes(from) && ["USD", "EUR"].includes(to) && from !== to,
-    "برای این مسیر نرخ دستی وارد کن",
+    "Enter a manual rate for this pair",
   );
   let key = "fx:" + from + to,
     r = await cache.get(key);
@@ -15,7 +15,7 @@ export async function rates(from, to) {
         to +
         "&providers=ECB",
     );
-    check(res.ok, "نرخ در دسترس نیست");
+    check(res.ok, "Rate unavailable");
     r = (await res.json())[0];
     check(
       r?.base === from &&
@@ -26,6 +26,6 @@ export async function rates(from, to) {
     await cache.set(key, r, { ttl: 1800 });
   }
   const age = Date.now() - Date.parse(r.date);
-  check(age >= 0 && age < 5 * 86400000, "نرخ معتبر نیست، دستی وارد کن");
+  check(age >= 0 && age < 5 * 86400000, "Rate unavailable. Enter a manual rate");
   return { rate: String(r.rate), source: "ECB · " + r.date };
 }

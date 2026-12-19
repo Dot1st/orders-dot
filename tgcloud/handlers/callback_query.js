@@ -15,6 +15,6 @@ export default async function (query) {
     query.from,
     "/" + query.data,
     "cb" + query.id,
-    (await api.getMe()).username,
+    (await api.getMe()).id,
   );
 }

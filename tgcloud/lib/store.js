@@ -11,7 +11,7 @@ export async function storage() {
   if (!secret) {
     check(
       !(await db.get(sql`SELECT id FROM orders_dot_v1 LIMIT 1`)),
-      "کلید بازیابی در دسترس نیست",
+      "Recovery key unavailable",
     );
     await kv.add(key, await random());
     secret = await kv.get(key, { consistent: true });
@@ -40,7 +40,7 @@ export async function storage() {
       const r = await db.run(
         sql`DELETE FROM orders_dot_v1 WHERE id=${id} AND rev=${version}`,
       );
-      check(r.rowsAffected === 1, "رکورد تغییر کرده است");
+      check(r.rowsAffected === 1, "Entry changed");
     },
     async write(key, version, value) {
       let id = keyFor(secret, key),
@@ -58,7 +58,7 @@ export async function storage() {
         : await db.run(
             sql`INSERT OR IGNORE INTO orders_dot_v1 (id,rev,body) VALUES (${id},${rev},${body})`,
           );
-      check(r.rowsAffected === 1, "هم‌زمان یک تغییر ثبت شد. حساب را تازه کن");
+      check(r.rowsAffected === 1, "Another change was saved. Refresh the ledger");
     },
   };
 }

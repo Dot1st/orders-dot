@@ -13,7 +13,7 @@ import {
 export function name(s) {
   check(
     typeof s === "string" && s.trim().length && s.length <= 80,
-    "نام لازم است",
+    "Enter a name",
   );
   return s.trim();
 }
@@ -24,7 +24,7 @@ export function fresh(id, owner, title) {
     owner,
     rev: 0,
     seq: 1,
-    members: [{ id: "m1", label: "خودم", uid: owner, rights: [] }],
+    members: [{ id: "m1", label: "Me", uid: owner, rights: [] }],
     orders: [],
     events: [],
     invites: [],
@@ -35,12 +35,12 @@ export function fresh(id, owner, title) {
 }
 const find = (list, id) => {
   let item = list.find((x) => x.id === id);
-  check(item, "رکورد پیدا نشد");
+  check(item, "Entry not found");
   return item;
 };
 export function actor(t, uid) {
   let member = t.members.find((m) => m.uid === uid);
-  check(member && uid, "دسترسی ندارید");
+  check(member && uid, "Access denied");
   return member;
 }
 export function balance(t, o, id) {
@@ -58,7 +58,7 @@ export function view(t, uid) {
   let visible = (k) => owner || t.visible.includes(k);
   const members = t.members.map((m) => ({
     id: m.id,
-    label: m.id === me.id && !owner ? "من" : m.label,
+    label: m.id === me.id && !owner ? "Me" : m.label,
     linked: !!m.uid,
     ...(owner ? { rights: m.rights } : {}),
   }));
@@ -150,7 +150,7 @@ function collection(t, a) {
       rows.every(
         (o) => o.status === "done" && o.data.currency === rows[0].data.currency,
       ),
-    "سفارش‌های تحویل‌شده با ارز یکسان انتخاب کن",
+    "Choose delivered orders in the same currency",
   );
   let r = a.receipt,
     from = rows[0].data.currency,
@@ -168,7 +168,7 @@ function collection(t, a) {
   ]);
   if (r) {
     check(typeof r.source === "string" || typeof r.source === "number");
-    check(!r.fee || r.before, "مبلغ قبل از کارمزد را هم وارد کن");
+    check(!r.fee || r.before, "Enter the amount before fees");
     check(r.basis === "gross" || r.basis === "net");
     if (r.basis === "net") {
       weights = values;
@@ -176,7 +176,7 @@ function collection(t, a) {
     }
     check(
       total === amount(r.source, from),
-      "مجموع مبنای انتخابی باید برابر برداشت باشد",
+      "The selected total must match your withdrawal",
     );
     values = allocate(receipt(total, from, to, r), weights);
   }
@@ -204,14 +204,14 @@ export function payout(t, a) {
       balance(t, o, a.member) > 0 &&
       (!a.ids?.length || a.ids.includes(o.id)),
   );
-  check(selected.length, "طلب قابل تسویه وجود ندارد");
+  check(selected.length, "No outstanding balance");
   if (a.ids?.length)
-    check(selected.length === a.ids.length, "طلب‌ها تغییر کرده‌اند");
+    check(selected.length === a.ids.length, "Balances changed");
   let cap = selected.reduce((v, o) => v + balance(t, o, a.member), 0);
   let base = a.value ? amount(a.value, a.from) : cap;
   check(
     base > 0 && base <= cap && Number.isSafeInteger(cap),
-    "مبلغ از مانده بیشتر است",
+    "Amount exceeds the balance",
   );
   let left = base,
     parts = [];
@@ -234,7 +234,7 @@ export function payout(t, a) {
     for (const id of a.additional) {
       const old = find(t.orders, id),
         value = balance(t, old, a.member);
-      check(value > 0 && old.currency !== a.to, "طلب قبلی تغییر کرده");
+      check(value > 0 && old.currency !== a.to, "Previous balance changed");
       const ref = selected.find(
         (o) =>
           o.receipt &&
@@ -246,7 +246,7 @@ export function payout(t, a) {
           selected.every(
             (o) => JSON.stringify(o.receipt) === JSON.stringify(ref.receipt),
           ),
-        "یک برداشت مشترک انتخاب کن",
+        "Select one withdrawal",
       );
       const convertedOld = receipt(
         value,
@@ -268,7 +268,7 @@ export function payout(t, a) {
   }
   check(Number.isSafeInteger(converted));
   const result = charges(converted, a.to, a.fees, true);
-  check(result.net > 0, "دریافتی باید مثبت باشد");
+  check(result.net > 0, "The payout must be positive");
   return {
     from: a.from,
     to: a.to,
@@ -297,20 +297,20 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
   check(typeof a.type === "string");
   check(typeof a.op === "string" && a.op.length > 0 && a.op.length <= 90);
   if (t.ops.includes(uid + "/" + a.op)) return { duplicate: true };
-  check(a.rev === t.rev, "حساب تغییر کرده، دوباره بررسی کن");
+  check(a.rev === t.rev, "This ledger changed. Refresh and review it");
   if (a.type === "save") {
     let o = a.id ? find(t.orders, a.id) : null;
     check(
       o
         ? can("edit") && o.status === "open" && (owner || o.by === me.id)
         : can("create"),
-      "اجازهٔ تغییر سفارش را نداری",
+      "You cannot change this order",
     );
     let d = a.data;
     name(d.title);
     check(["equal", "lines", "hold", "manual", undefined].includes(d.split));
     check(d.people.every((id) => t.members.some((m) => m.id === id)));
-    if (!owner) check(d.people.includes(me.id), "خودت هم باید عضو سفارش باشی");
+    if (!owner) check(d.people.includes(me.id), "Include yourself in the order");
     let calc = quote(d),
       target = d.target ? quantity(d.target) : 0;
     if (!o) {
@@ -326,27 +326,27 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
     check(
       Object.keys(o.progress).every((id) => d.people.includes(id)) &&
         Object.values(o.progress).reduce((x, y) => x + y, 0) <= target,
-      "آورده‌ها با تغییرات سازگار نیستند",
+      "Contributions conflict with these changes",
     );
     Object.assign(o, { data: d, calc, target, currency: d.currency });
   } else if (["done", "cancel", "addCash"].includes(a.type)) {
     let o = find(t.orders, a.id);
-    check(o.status === "open", "این سفارش باز نیست");
+    check(o.status === "open", "This order is closed");
     if (a.type === "addCash") {
       let id = owner ? a.member || me.id : me.id;
       check(o.data.people.includes(id) && o.target);
       let n = quantity(a.value);
       check(
         n + Object.values(o.progress).reduce((x, y) => x + y, 0) <= o.target,
-        "بیشتر از هدف سفارش است",
+        "This exceeds the target",
       );
       o.progress[id] = (o.progress[id] || 0) + n;
     } else {
-      check(can(a.type) && (owner || o.by === me.id), "اجازه نداری");
+      check(can(a.type) && (owner || o.by === me.id), "Permission denied");
       o.status = a.type === "done" ? "done" : "cancelled";
     }
   } else {
-    check(owner, "فقط مالک می‌تواند این کار را انجام دهد");
+    check(owner, "Only the owner can do this");
     switch (a.type) {
       case "member":
         t.members.push({ id: next("m"), label: name(a.label), rights: [] });
@@ -384,13 +384,13 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
       }
       case "allocate": {
         const o = find(t.orders, a.id);
-        check(o.status === "received" && o.unassigned > 0, "مانده وجود ندارد");
+        check(o.status === "received" && o.unassigned > 0, "No remaining balance");
         const entries = Object.entries(a.shares);
         check(entries.length > 0);
         for (let [member, value] of entries) {
           check(o.data.people.includes(member));
           const n = amount(value, o.currency);
-          check(n > 0 && n <= o.unassigned, "مبلغ با مانده سازگار نیست");
+          check(n > 0 && n <= o.unassigned, "Amount exceeds the remainder");
           o.unassigned -= n;
           o.final[member] += n;
         }
@@ -434,7 +434,7 @@ export function mutate(t, uid, a, now = Date.now(), token = "") {
 }
 export function join(t, uid, token, label, now = Date.now()) {
   let i = t.invites.find((i) => i.token === token && i.until > now);
-  check(i && !t.members.some((m) => m.uid === uid), "دعوت معتبر نیست");
+  check(i && !t.members.some((m) => m.uid === uid), "This invitation is invalid or expired");
   t.requests.push({
     id: "j" + ++t.seq,
     member: i.member,

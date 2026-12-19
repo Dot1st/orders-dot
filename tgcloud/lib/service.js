@@ -15,11 +15,11 @@ export async function service(store, uid, a) {
   let id = a.team || teams[0];
   if (a.type === "restore") {
     const copy = store.restore(uid, a.body);
-    check(copy.owner === uid && copy.format === 1, "نسخهٔ پشتیبان معتبر نیست");
+    check(copy.owner === uid && copy.format === 1, "Invalid backup");
     id = (await store.random()).slice(0, 24);
     copy.id = id;
     copy.rev = 0;
-    copy.title = copy.title.slice(0, 65) + " · بازیابی";
+    copy.title = copy.title.slice(0, 65) + " · Restored";
     await store.write("team/" + id, 0, copy);
     return service(store, uid, { type: "get", team: id });
   }
@@ -32,13 +32,13 @@ export async function service(store, uid, a) {
     record = await store.read(path),
     t = record.value;
   if (!t && (id === personal || a.type === "createTeam")) {
-    t = fresh(id, uid, id === personal ? "دفتر شخصی" : a.title);
+    t = fresh(id, uid, id === personal ? "Personal" : a.title);
     await store.write(path, 0, t);
     record.version = 1;
   }
   if (!t && a.type === "get" && !a.team && id !== personal)
     return service(store, uid, { type: "get", team: personal });
-  check(t, "تیم پیدا نشد");
+  check(t, "Team not found");
   async function remember() {
     let list = [id, ...teams.filter((k) => k !== id)];
     if (JSON.stringify(list) !== JSON.stringify(teams))
@@ -59,7 +59,7 @@ export async function service(store, uid, a) {
         list.push({ id: k, title: team.title });
     }
     if (!t.members.some((m) => m.uid === uid)) {
-      if (a.team) throw new Error("عضویت تأیید نشده است");
+      if (a.team) throw new Error("Membership pending");
       return service(store, uid, {
         type: "get",
         team: list[0]?.id || personal,
@@ -68,7 +68,7 @@ export async function service(store, uid, a) {
     if (!list.some((k) => k.id === id)) list.push({ id, title: t.title });
     await remember();
     if (!list.some((row) => row.id === personal))
-      list.push({ id: personal, title: "دفتر شخصی" });
+      list.push({ id: personal, title: "Personal" });
     return { ...view(t, uid), teams: list };
   }
   actor(t, uid);

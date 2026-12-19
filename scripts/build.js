@@ -18,7 +18,9 @@ await Promise.all([
     platform: "browser",
     outfile: "dist/app.js",
   }),
-  ...["index.html", "app.css", "mark.svg"].map((f) =>
-    copyFile("web/" + f, "dist/" + f),
+  copyFile(
+    "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+    "dist/inter.woff2",
   ),
+  ...["index.html", "mark.svg"].map((f) => copyFile("web/" + f, "dist/" + f)),
 ]);

@@ -10,15 +10,18 @@ with sync_playwright() as pw:
         p.on("pageerror",lambda e: errors.append(str(e)))
         p.goto(Path("dist/index.html").absolute().as_uri())
         def hit(s):
+            if s.startswith(('done:', 'cash:', 'collect:')):
+                p.locator('.orderRow:not([open]) > summary').first.click()
             p.locator('[data-act="'+s+'"]').first.click()
         def fill(s,v):
             p.locator('#'+s).fill(v)
         def pic(s):
             assert p.evaluate("document.body.scrollWidth <= window.innerWidth")
-            if w==360:
-                p.screenshot(path=str(Path(tempfile.gettempdir())/('od-'+s+'.png')))
+            if w!=810:
+                p.screenshot(path=str(Path(tempfile.gettempdir())/('od-'+str(w)+s+'.png')))
         pic("home")
         hit("example")
+        pic("split")
         assert "5.25" in p.inner_text("#answer")
         hit("team")
         for i in ['A','B','C']:
@@ -26,6 +29,7 @@ with sync_playwright() as pw:
             hit("member")
         hit('orders')
         hit('new')
+        pic('edit')
         fill('title','Rob Run · Veteran')
         hit('rob')
         fill('l1price','3.5')
@@ -35,7 +39,7 @@ with sync_playwright() as pw:
         hit('cash:o5')
         fill('cash','300K')
         hit('yes')
-        assert '۵٪' in p.inner_text('#screen') or '5٪' in p.inner_text('#screen')
+        assert '5%' in p.text_content('#screen')
         hit('done:o5')
         hit('yes')
         hit('collect:o5')
@@ -52,7 +56,4 @@ with sync_playwright() as pw:
         pic('review')
         assert not errors,errors
         print(w,'OK')
-    page=browser.new_page(viewport={'width':1024,'height':1024})
-    page.goto(Path('web/mark.svg').absolute().as_uri())
-    page.screenshot(path='avatar.png')
     browser.close()

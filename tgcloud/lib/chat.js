@@ -1,7 +1,7 @@
 import { service } from "./service.js";
 import { fmt, amount, check, convert, quote, latin } from "./money.js";
 const help =
-  "Orders.Dot  •  دفتر درآمد تیم\n\nمحاسبهٔ سریع برای چهار نفر\n/calc 21 USD 4\nبا کارمزد درصدی یا ثابت\n/calc 150 EUR 3 5%\n/calc 150 EUR 3 2.5\nتبدیل با نرخ دستی\n/fx 12 USD IRT 100000\n\n/members شناسهٔ اعضا\n/new 21 USD m1,m2=6,m3\n/done o4 ثبت تحویل\n/balance ماندهٔ حساب‌ها\n/orders فهرست سفارش‌ها\n/add o2 300K ثبت آورده\n/pay m2 USD 5 پیش‌نمایش پرداخت\n\nبرای ثبت سفارش، تسویهٔ چندارزی و مدیریت تیم، داشبورد را باز کن.";
+  "Orders.Dot  •  Team ledger\n\nSplit a payment four ways\n/calc 21 USD 4\nPercentage or fixed fee\n/calc 150 EUR 3 5%\n/calc 150 EUR 3 2.5\nConvert at a custom rate\n/fx 12 USD IRT 100000\n\n/members List members\n/new 21 USD m1,m2=6,m3\n/done o4 Mark delivered\n/balance Balances\n/orders Orders\n/add o2 300K Log contribution\n/pay m2 USD 5 Preview payment\n\nOpen the dashboard to manage orders, payouts and your team.";
 export function calculate(text) {
   let [, value, c, count, fee = "0"] = latin(text).split(/\s+/);
   c = c?.toUpperCase();
@@ -11,7 +11,7 @@ export function calculate(text) {
   }
   check(
     Number.isInteger(+count) && +count >= 1 && +count <= 100,
-    "تعداد بین ۱ تا ۱۰۰ باشد",
+    "Choose between 1 and 100 people",
   );
   const people = Array.from({ length: +count }, (_, i) => "m" + i);
   let q = quote({
@@ -21,7 +21,7 @@ export function calculate(text) {
     fees: [{ percent: fee.endsWith("%"), value: fee.replace(/%$/, "") }],
   });
   return (
-    "خالص " +
+    "Net " +
     fmt(q.net, c) +
     " " +
     c +
@@ -30,7 +30,7 @@ export function calculate(text) {
       .map(
         (n) =>
           Object.values(q.shares).filter((s) => s === n).length +
-          " نفر × " +
+          " people × " +
           fmt(n, c) +
           " " +
           c,
@@ -38,18 +38,18 @@ export function calculate(text) {
       .join("\n")
   );
 }
-export async function chat(api, store, user, text, op, username) {
+export async function chat(api, store, user, text, op, botId) {
   let uid = user.id,
     cmd = text.split(" ")[0],
     call = (a) => service(store, uid, a);
-  let home = "https://t.me/" + username + "?startapp";
+  let home = "https://app" + botId + ".tgcloud.ai/";
   let kb = [
-    [{ text: "داشبورد و سفارش جدید", url: home }],
+    [{ text: "Open dashboard", web_app: { url: home } }],
     [
-      { text: "مانده‌ها", callback_data: "balance" },
-      { text: "سفارش‌ها", callback_data: "orders" },
+      { text: "Balances", callback_data: "balance" },
+      { text: "Orders", callback_data: "orders" },
     ],
-    [{ text: "راهنما و محاسبه", callback_data: "help" }],
+    [{ text: "Quick guide", callback_data: "help" }],
   ];
   const send = (s, keys = kb) =>
     api.sendMessage({
@@ -61,15 +61,15 @@ export async function chat(api, store, user, text, op, username) {
     if (cmd === "/calc" || cmd === "/fx") return await send(calculate(text));
     if (cmd === "/privacy")
       return await send(
-        "دفتر هر تیم شامل نام‌های انتخابی، شناسهٔ اعضای متصل، سفارش‌ها و سابقهٔ تسویه است. اطلاعات کارت و رمز وارد نکنید. برای درخواست حذف داده از /delete استفاده کنید. نرخ مرجع بدون ارسال مشخصات تیم دریافت می‌شود.",
+        "Your team ledger stores names, linked IDs, orders and payment history. Never enter card details or passwords. Use /delete to request deletion. Exchange rates are fetched without team information.",
       );
     if (text.startsWith("/start join_")) {
       await call({
         type: "join",
         code: text.slice(12),
-        label: user.first_name || "عضو",
+        label: user.first_name || "Member",
       });
-      return await send("درخواست برای تأیید مالک تیم ثبت شد.");
+      return await send("Your membership request is awaiting owner approval.");
     }
     if (
       ![
@@ -97,28 +97,25 @@ export async function chat(api, store, user, text, op, username) {
     if (cmd === "/done") {
       await call({ type: "done", team: t.id, id, op, rev: t.rev });
       return await send(
-        "تحویل ثبت شد. مالک باید وصول مبلغ را جداگانه تأیید کند.",
+        "Delivery saved. The owner must confirm receipt separately.",
       );
     }
     if (cmd === "/new") {
-      check(
-        t.owner || t.rights.includes("create"),
-        "اجازهٔ ساخت سفارش را نداری",
-      );
-      check(v && c, "نمونه /new 21 USD m1,m2=6,m3");
+      check(t.owner || t.rights.includes("create"), "You cannot create orders");
+      check(v && c, "Example /new 21 USD m1,m2=6,m3");
       let people = [],
         fixed = {};
       for (const token of v.split(",")) {
         let [member, value, ...tail] = token.split("=");
         check(
           !tail.length && t.members.some((m) => m.id === member),
-          "شناسهٔ اعضا را با /members بررسی کن",
+          "Look up member IDs with /members first",
         );
         people.push(member);
         if (value) fixed[member] = value;
       }
       const data = {
-        title: latin(text).split(/\s+/).slice(4).join(" ") || "سفارش سریع",
+        title: latin(text).split(/\s+/).slice(4).join(" ") || "Quick order",
         currency: c.toUpperCase(),
         gross: id,
         people,
@@ -151,7 +148,7 @@ export async function chat(api, store, user, text, op, username) {
                 data.currency,
             )
             .join("\n"),
-        [[{ text: "ثبت سفارش", callback_data: "saveOrder " + nonce }], ...kb],
+        [[{ text: "Save order", callback_data: "saveOrder " + nonce }], ...kb],
       );
     }
     if (cmd === "/saveOrder") {
@@ -161,7 +158,7 @@ export async function chat(api, store, user, text, op, username) {
           pending.team === t.id &&
           pending.until > Date.now() &&
           pending.rev === t.rev,
-        "پیش‌نمایش منقضی شده",
+        "Preview expired",
       );
       const r = await call({
         type: "save",
@@ -170,7 +167,7 @@ export async function chat(api, store, user, text, op, username) {
         rev: t.rev,
         data: pending.data,
       });
-      return await send("سفارش ثبت شد · " + r.state.orders.at(-1).id);
+      return await send("Order saved · " + r.state.orders.at(-1).id);
     }
     if (cmd === "/delete") {
       const record = "privacy/requests";
@@ -180,7 +177,7 @@ export async function chat(api, store, user, text, op, username) {
         [uid]: Date.now(),
       });
       return await send(
-        "درخواست حذف ثبت شد. کد پیگیری همان شناسهٔ تلگرام شماست. برای پیگیری خصوصی با گردانندهٔ این بات تماس بگیر.\n" +
+        "Deletion requested. Use your Telegram ID as a reference. Contact the bot operator privately to follow up.\n" +
           uid,
       );
     }
@@ -190,11 +187,11 @@ export async function chat(api, store, user, text, op, username) {
         (x) => x.id === id,
       );
       return await send(
-        "آورده ثبت شد. جمع " +
+        "Contribution saved. Total " +
           next.progress +
-          " از " +
+          " of " +
           next.target +
-          " · باقی‌مانده " +
+          " · Remaining " +
           (next.target - next.progress),
       );
     }
@@ -204,7 +201,7 @@ export async function chat(api, store, user, text, op, username) {
           /^m\d+$/.test(id) &&
           /^\d{1,12}(\.\d{1,2})?$/.test(v) &&
           v.length < 15,
-        "نمونه‌ٔ پرداخت /pay m2 USD 5",
+        "Example /pay m2 USD 5",
       );
       let a = {
         type: "previewPay",
@@ -212,15 +209,15 @@ export async function chat(api, store, user, text, op, username) {
         from: c,
         to: c,
         value: v,
-        method: "پرداخت دستی",
+        method: "Manual payment",
         team: t.id,
         op,
         rev: t.rev,
       };
       if (cmd === "/confirm") {
-        check(t.rev === Number(rev) && team === t.id, "پیش‌نمایش منقضی شده");
+        check(t.rev === Number(rev) && team === t.id, "Preview expired");
         await call({ ...a, type: "pay" });
-        return await send("پرداخت خارج از بات ثبت شد.");
+        return await send("Payment recorded.");
       }
       let p = await call(a);
       let data = ["confirm", id, c, v, t.rev, t.id].join(" ");
@@ -231,11 +228,11 @@ export async function chat(api, store, user, text, op, username) {
           fmt(p.base, c) +
           " " +
           c +
-          "\nمانده بعد از ثبت " +
+          "\nRemaining balance " +
           fmt(p.after, c) +
           " " +
           c,
-        [[{ text: "پرداخت کرده‌ام، ثبت کن", callback_data: data }], ...kb],
+        [[{ text: "I paid this amount", callback_data: data }], ...kb],
       );
     }
     if (cmd === "/orders")
@@ -252,13 +249,13 @@ export async function chat(api, store, user, text, op, username) {
                 o.title +
                 " · " +
                 {
-                  open: "باز",
-                  done: "منتظر وصول",
-                  received: "وصول شده",
-                  cancelled: "لغو",
+                  open: "Open",
+                  done: "Awaiting receipt",
+                  received: "Received",
+                  cancelled: "Cancelled",
                 }[o.status],
             )
-            .join("\n") || "سفارشی وجود ندارد."),
+            .join("\n") || "No orders yet."),
       );
     let lines = [];
     for (let m of t.members)
@@ -272,11 +269,11 @@ export async function chat(api, store, user, text, op, username) {
           );
       }
     return await send(
-      t.title + "\n" + (lines.join("\n") || "ماندهٔ قابل پرداختی نیست."),
+      t.title + "\n" + (lines.join("\n") || "No outstanding balances."),
     );
   } catch (e) {
     return send(
-      /^[آ-ی]/.test(e.message) ? e.message : "انجام نشد، دوباره بررسی کن.",
+      e.publicMessage ? e.message : "Unable to complete this request.",
     );
   }
 }

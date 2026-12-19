@@ -10,6 +10,6 @@ export default async function (message, ctx) {
     message.from,
     message.text.trim(),
     "msg" + ctx.update.update_id,
-    (await api.getMe()).username,
+    (await api.getMe()).id,
   );
 }

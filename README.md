@@ -2,9 +2,11 @@
 
 # Orders.Dot
 
-**Earn together. Split smarter.** A Persian-first Telegram Mini App and chat bot for shared income. Track agreed shares, payment fees, receipts and outstanding balances in USD, EUR, toman and rial. Money moves outside the app.
+**Earn together. Split smarter.** A Mobile-first Telegram Mini App and chat bot for shared income. Track agreed shares, payment fees, receipts and outstanding balances in USD, EUR, toman and rial. Money moves outside the app.
 
 **نسخهٔ آزمایشی** · [راهنمای فارسی](docs/fa.md) · [Privacy](PRIVACY.md)
+
+The English interface uses Tailwind CSS, daisyUI, Lucide icons and a self-hosted Inter variable font. Persian and Arabic numerals are accepted in amount fields.
 
 ## Local demo
 
